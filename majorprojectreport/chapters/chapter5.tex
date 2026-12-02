@@ -16,18 +16,28 @@ For the browser workflow, the user submits an ECG plot and its duration to the N
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-    box/.style={rectangle, draw=blue!55!black, fill=blue!5, rounded corners=3pt, minimum height=1.0cm, text width=3.4cm, align=center, inner sep=5pt, font=\small},
-    arrow/.style={draw=blue!60!black, line width=0.7pt, -stealth},
-    flowlabel/.style={font=\footnotesize, align=center, text width=2.0cm, fill=white, inner sep=1pt}
+    box/.style={rectangle, draw=blue!55!black, fill=blue!5, rounded corners=3pt, minimum height=1.25cm, text width=2.05cm, align=center, inner sep=3pt, font=\footnotesize},
+    arrow/.style={draw=blue!60!black, line width=0.7pt, -stealth}
 ]
-    \node (browser) [box] at (-5.6,3) {Browser\\Next.js interface};
-    \node (proxy) [box] at (0,3) {Next.js API proxy};
-    \node (flask) [box] at (5.6,3) {Flask API\\\code{app.py}};
-    \node (image) [box] at (5.6,0) {Image digitizer};
-    \node (features) [box] at (0,0) {HRV processing};
-    \node (model) [box] at (-5.6,0) {Saved model pipeline};
-    \draw [arrow] (browser) -- node[flowlabel,below=3pt] {image +\\duration} (proxy);
-    \draw [arrow] (proxy) -- node[flowlabel,below=3pt] {multipart\\request} (flask);
+    \node (browser) [box] at (-6.2,0) {Browser\\Next.js interface\\{\scriptsize ECG image + duration}};
+    \node (proxy) [box] at (-3.72,0) {Next.js API proxy\\{\scriptsize Multipart forwarding}};
+    \node (flask) [box] at (-1.24,0) {Flask API\\\code{app.py}};
+    \node (image) [box] at (1.24,0) {Image digitizer};
+    \node (features) [box] at (3.72,0) {HRV processing};
+    \node (model) [box] at (6.2,0) {Saved model pipeline};
+    \begin{scope}[on background layer]
+        \node[
+            draw=blue!55!black,
+            fill=blue!2,
+            rounded corners=5pt,
+            fit=(flask)(image)(features)(model),
+            inner xsep=0.28cm,
+            inner ysep=0.55cm,
+            label={[font=\scriptsize\bfseries]above:Flask service (single process)}
+        ] {};
+    \end{scope}
+    \draw [arrow] (browser) -- (proxy);
+    \draw [arrow] (proxy) -- (flask);
     \draw [arrow] (flask) -- (image);
     \draw [arrow] (image) -- (features);
     \draw [arrow] (features) -- (model);
