@@ -14,7 +14,7 @@
 3. **Manish R Shetty** (USN: `4SN23CB017`)
 4. **Vaishak Ratan Shetty** (USN: `4SN23CB051`)
 
-**Project Guide & HOD:** Shailesh Shetty S., Professor  
+**Project Guide & HOD:** Dr. Shailesh Shetty S, Professor
 **Principal:** Dr. Shrinivasa Mayya. D.  
 
 ---
