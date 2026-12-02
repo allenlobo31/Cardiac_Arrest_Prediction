@@ -2,19 +2,21 @@
 
 \newcommand{\biographyentry}[4]{%
   \noindent
-  \begin{minipage}[t]{0.29\textwidth}
+  \begin{minipage}[t]{0.27\textwidth}
     \vspace{0pt}
     \centering
-    \fbox{\includegraphics[width=3.9cm,height=4cm,keepaspectratio]{#1}}
+    \includegraphics[width=3.7cm,height=4cm,keepaspectratio]{#1}
   \end{minipage}
   \hfill
-  \begin{minipage}[t]{0.68\textwidth}
+  \begin{minipage}[t]{0.70\textwidth}
     \vspace{0pt}
-    \textbf{#2} #3\par
+    {\large\bfseries #2\par}
+    \vspace{2pt}
+    {\small\setstretch{1.08}\selectfont #3\par}
     \vspace{4pt}
-    #4
+    {\footnotesize\setstretch{1.0}\selectfont #4}
   \end{minipage}
-  \par\vspace{0.8cm}
+  \par\vspace{0.65cm}
 }
 
 \newcommand{\allenprofile}{%
