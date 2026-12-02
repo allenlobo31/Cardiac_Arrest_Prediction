@@ -16,24 +16,21 @@ For the browser workflow, the user submits an ECG plot and its duration to the N
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-    node distance=1.2cm and 1.0cm,
-    box/.style={rectangle, draw=black, fill=blue!8, rounded corners, minimum height=1.0cm, text width=3.0cm, align=center, font=\small},
-    arrow/.style={thick, ->, >=stealth}
+    box/.style={rectangle, draw=blue!55!black, fill=blue!5, rounded corners=3pt, minimum height=1.0cm, text width=3.4cm, align=center, inner sep=5pt, font=\small},
+    arrow/.style={draw=blue!60!black, line width=0.7pt, -stealth},
+    flowlabel/.style={font=\footnotesize, align=center, text width=2.0cm, fill=white, inner sep=1pt}
 ]
-    \node (browser) [box] {Browser\\Next.js interface};
-    \node (proxy) [box, right=of browser] {Next.js API proxy};
-    \node (flask) [box, right=of proxy] {Flask API\\\code{app.py}};
-    \node (image) [box, below=of flask] {Image digitizer};
-    \node (features) [box, left=of image] {HRV processing};
-    \node (model) [box, left=of features] {Saved model pipeline};
-    \draw [arrow] (browser) -- node[above,font=\footnotesize] {image + duration} (proxy);
-    \draw [arrow] (proxy) -- node[above,font=\footnotesize] {multipart request} (flask);
+    \node (browser) [box] at (-5.6,3) {Browser\\Next.js interface};
+    \node (proxy) [box] at (0,3) {Next.js API proxy};
+    \node (flask) [box] at (5.6,3) {Flask API\\\code{app.py}};
+    \node (image) [box] at (5.6,0) {Image digitizer};
+    \node (features) [box] at (0,0) {HRV processing};
+    \node (model) [box] at (-5.6,0) {Saved model pipeline};
+    \draw [arrow] (browser) -- node[flowlabel,below=3pt] {image +\\duration} (proxy);
+    \draw [arrow] (proxy) -- node[flowlabel,below=3pt] {multipart\\request} (flask);
     \draw [arrow] (flask) -- (image);
     \draw [arrow] (image) -- (features);
     \draw [arrow] (features) -- (model);
-    \draw [arrow] (model) |- (flask);
-    \draw [arrow] (flask) -- (proxy);
-    \draw [arrow] (proxy) -- (browser);
 \end{tikzpicture}
 \caption{Current image-prediction architecture}
 \label{fig:system_architecture}
