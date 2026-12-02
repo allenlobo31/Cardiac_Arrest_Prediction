@@ -12,7 +12,7 @@
 1. **Allen Lobo** (USN: `4SN23CB002`)
 2. **Dhanush A** (USN: `4SN23CB011`)
 3. **Manish R Shetty** (USN: `4SN23CB017`)
-4. **Vaishak R Shetty** (USN: `4SN23CB051`)
+4. **Vaishak Ratan Shetty** (USN: `4SN23CB051`)
 
 **Project Guide & HOD:** Shailesh Shetty S., Professor  
 **Principal:** Dr. Shrinivasa Mayya. D.  
