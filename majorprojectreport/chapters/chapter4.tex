@@ -14,17 +14,16 @@ The deployed image workflow is a sequence of image decoding, trace extraction, s
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-    node distance=0.8cm,
-    block/.style={rectangle, draw=black, fill=blue!8, text width=11cm, align=center, rounded corners, minimum height=0.8cm, font=\small},
-    arrow/.style={thick, ->, >=stealth}
+    block/.style={rectangle, draw=blue!55!black, fill=blue!5, text width=11cm, align=center, rounded corners=3pt, minimum height=0.82cm, inner sep=5pt, font=\small},
+    arrow/.style={draw=blue!60!black, line width=0.7pt, -stealth}
 ]
     \node (image) [block] {ECG plot image and duration};
-    \node (digitize) [block, below of=image] {Pillow / NumPy image decoding and column-wise trace extraction};
-    \node (signal) [block, below of=digitize] {NeuroKit2 signal cleaning and R-peak detection};
-    \node (gate) [block, below of=signal] {At least 150 detected beats; otherwise return an input error};
-    \node (features) [block, below of=gate] {Seven RR-based HRV features};
-    \node (model) [block, below of=features] {Saved scikit-learn pipeline, probability transformation, and threshold};
-    \node (output) [block, below of=model] {JSON prediction and detected-peak sanity plot};
+    \node (digitize) [block, below=0.32cm of image] {Pillow / NumPy image decoding and column-wise trace extraction};
+    \node (signal) [block, below=0.32cm of digitize] {NeuroKit2 signal cleaning and R-peak detection};
+    \node (gate) [block, below=0.32cm of signal] {At least 150 detected beats; otherwise return an input error};
+    \node (features) [block, below=0.32cm of gate] {Seven RR-based HRV features};
+    \node (model) [block, below=0.32cm of features] {Saved scikit-learn pipeline, probability transformation, and threshold};
+    \node (output) [block, below=0.32cm of model] {JSON prediction and detected-peak sanity plot};
     \draw [arrow] (image) -- (digitize);
     \draw [arrow] (digitize) -- (signal);
     \draw [arrow] (signal) -- (gate);
