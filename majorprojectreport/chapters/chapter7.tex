@@ -1,0 +1,73 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 7
+% TESTING AND VERIFICATION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{TESTING AND VERIFICATION}\label{chap:testing}
+
+\onehalfspacing
+
+Software verification asks whether the implementation follows its specified behavior; model validation asks whether its outputs are meaningful for the intended population and use. These are distinct claims and require different evidence \cite{moons2015transparent, wiens2019do}. This distinction is also reflected in software V\&V standards, which consider conformance to requirements as well as satisfaction of intended use \cite{ieee1012-2016}. This chapter describes the checks visible in the source, distinguishes them from tests with recorded results, and identifies the additional evaluation needed for the prototype.
+
+\section{Verification Evidence}\label{sec:verification_evidence}
+
+The repository includes application code, a serialized model, training code, feature data, and evaluation figures. It does not include an automated regression test suite or execution logs establishing that the following request and boundary cases have been run. Table~\ref{tab:verification_cases} maps practical checks to the implementation evidence available in this repository. The entries describe inspection of code, not completed test executions.
+
+\begin{table}[htbp]
+\centering
+\caption{Verification Cases and Evidence Status}
+\label{tab:verification_cases}
+\small
+\begin{tabularx}{\textwidth}{p{1.25cm} p{3.0cm} p{5.7cm} X}
+\toprule
+\textbf{ID} & \textbf{Component} & \textbf{Check} & \textbf{Evidence status} \\
+\midrule
+V-01 & Artifact startup & Load the model and verify that \code{/health} reports readiness. & Readiness logic is implemented; no run log supplied. \\
+V-02 & Image validation & Try unreadable, undersized, blank, and sparse-trace images. & Error branches are present in the digitizer; no test results supplied. \\
+V-03 & Image sampling rate & Check durations outside 5--3600 seconds and derived rates outside 50--2000 Hz. & Bounds are checked in \code{app.py}; no test results supplied. \\
+V-04 & Beat-count boundary & Compare 149 and 150 supplied peaks and inspect intervals removed by filtering. & The runtime checks peak count and the first interval filter but does not recheck after median-relative filtering; no test results supplied. \\
+V-05 & RR interval filtering & Check the strict 0.3--2.0 second limits and the median-relative rejection rule. & Rules are visible in source; no automated boundary tests supplied. \\
+V-06 & JSON schema & Test missing sampling rate, both or neither input arrays, malformed values, and valid peak data. & Request checks are present in \code{app.py}; no test results supplied. \\
+V-07 & End-to-end UI & Upload representative images and verify response rendering and diagnostic-plot display. & Application flow is implemented; no browser test report supplied. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+An important boundary case is V-04. The runtime feature function requires 150 peaks and at least 149 intervals after the absolute interval-range filter. It does not recheck the count after median-relative rejection. Thus the feature calculations can proceed with fewer intervals than the initial gate suggests. This is a source-inspection finding and a testing concern; it is not evidence that a specific deployment request has failed.
+
+\section{Input Validation and Error Handling}\label{sec:input_validation}
+
+The image route checks model readiness, the presence of the uploaded image, numeric duration bounds, and the sampling rate derived from image width and duration. The digitizer rejects undecodable files, images smaller than 20 by 20 pixels, images with no detected foreground, and traces occupying fewer than half of the columns. These checks enforce implementation limits, but the sampling-rate range is a plausibility bound; it does not guarantee compliance with the Nyquist--Shannon sampling theorem or preservation of ECG morphology.
+
+The JSON route requires a numeric sampling rate within 50--2000 Hz and exactly one of the peak-index and waveform arrays. It checks that the selected input is a non-empty list and converts its values to a NumPy array. Invalid conversions and feature-level \code{ValueError}s are returned as HTTP 400 responses. Unexpected exceptions are logged and returned as generic HTTP 500 responses. Error handling is implemented in the individual routes; the application does not define a global handler that returns detailed exception text to clients.
+
+The \code{/health} endpoint reports \code{status} as \code{ok} or \code{not_ready}, together with the artifact name and threshold. It returns HTTP 200 when the model, threshold, and ordered feature names are loaded, and HTTP 503 otherwise. This checks service readiness only; it does not assess prediction quality, data provenance, or clinical validity.
+
+\section{Recommended Automated Tests}\label{sec:recommended_tests}
+
+The following are proposed tests, not tests already present in the repository. Unit tests can use synthetic inputs to cover the digitizer and feature functions without relying on patient data:
+\begin{itemize}
+    \item Generate simple high-contrast traces and verify signal inversion, interpolation of missing columns, and rejection when fewer than half the columns contain foreground.
+    \item Supply synthetic peak arrays to test the 149/150-peak boundary, intervals exactly at 0.3 and 2.0 seconds, and intervals at the median-relative rejection boundary.
+    \item Confirm the returned feature column names and order, finite outputs for supported inputs, and the non-negativity of \code{sd2}. Check the identity $SD_1^2+SD_2^2=2\,\mathrm{SDNN}^2$ for cases where the implementation's variance clamp is inactive.
+\end{itemize}
+
+Property-based testing can extend these checks by generating valid RR sequences and testing mathematical invariants across many inputs. Scale-related properties should be tested only where rescaling does not change which intervals survive the absolute 0.3--2.0 second filter; \code{pnn50} also depends on an absolute 50 ms difference threshold and therefore does not scale linearly.
+
+Flask test-client integration cases should verify health responses with and without loaded artifacts, image-route duration and sampling-rate bounds, JSON input exclusivity, error status codes, and response fields for successful predictions. A lightweight deterministic fixture model can keep these tests quick. A separate paired signal-to-image test should render a known numerical signal, digitize the image, and compare recovered peak timing and features. Passing software tests would demonstrate specified software behavior, not clinical validity or predictive performance.
+
+\section{Reproducibility and Limitations}\label{sec:test_limitations}
+
+\subsection{Artifact Provenance and Threshold Alignment}
+
+The serialized model artifact stores a Random Forest threshold of 0.421. The Random Forest row in \path{report/model_comparison.csv} reports 0.490, while 0.421 is listed there for the RBF SVM. The Flask application complements both the class-1 probability and artifact threshold, yielding a runtime threshold of 0.579. Since the training script assigns class 1 to pre-arrest windows, this convention reverses the intended decision direction for an artifact produced by that trainer. The discrepancy means that reported comparison results and current endpoint decisions cannot be assumed to represent the same model-and-threshold configuration.
+
+A reproducible release should bind the model, training data version and record list, code revision, dependency versions, feature schema, class orientation, threshold-selection output, and a checksum of the serialized artifact. Until the score orientation and threshold discrepancies are resolved and verified, the endpoint should be treated as a software prototype rather than a validated predictive tool.
+
+\subsection{Statistical Unit of Analysis}
+
+The supplied feature dataset contains 570 five-minute windows from 38 source records: 270 normal windows from 18 NSRDB records and 300 pre-arrest windows from 20 SDDB records. Windows from the same record are correlated and are not 570 independent subjects. The training program uses record-grouped cross-validation, which reduces leakage between training and validation folds, but window-level aggregate metrics alone do not quantify uncertainty at the record or patient level. Future evaluation should report record-level performance and use uncertainty methods that account for clustering, alongside validation on an untouched or independent dataset \cite{roberts2017crossvalidation, moons2015transparent}.
+
+\subsection{Image-to-Model Validation Gap}
+
+Training features come from annotated numerical PhysioNet recordings; the deployed image endpoint instead reconstructs samples from a rendered plot. The model metrics therefore characterize the numerical feature-model experiment, not end-to-end screenshot-to-decision accuracy. A paired evaluation should render numerical ECG records with known time and amplitude scales, process the images through the digitizer, and compare recovered peak timing and HRV features with the numerical reference. Testing should vary contrast, grid lines, cropping, and other conditions that may affect the heuristic. Until reconstruction error is measured, the image workflow's operating limits remain unknown.

@@ -28,6 +28,20 @@ data/samples/
 frontend/node_modules/
 frontend/.next/
 
+# LaTeX build artifacts
+/majorprojectreport/**/*.aux
+/majorprojectreport/**/*.bbl
+/majorprojectreport/**/*.blg
+/majorprojectreport/**/*.fdb_latexmk
+/majorprojectreport/**/*.fls
+/majorprojectreport/**/*.lof
+/majorprojectreport/**/*.log
+/majorprojectreport/**/*.lot
+/majorprojectreport/**/*.out
+/majorprojectreport/**/*.synctex.gz
+/majorprojectreport/**/*.toc
+/majorprojectreport/**/*.xdv
+
 # IDE / Editor folders
 .vscode/
 .idea/

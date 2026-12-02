@@ -1,0 +1,109 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 5
+% DESIGN
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{DESIGN}\label{chap:design}
+
+\onehalfspacing
+
+\section{Deployed Architecture}\label{sec:architecture}
+
+The deployed application has two network-facing services and several logical processing layers. The presentation layer is a Next.js frontend using React and TypeScript. The Flask service combines request handling, image digitization, signal processing orchestration, feature preparation, and model inference; the model is not deployed as a separate network service.
+
+For the browser workflow, the user submits an ECG plot and its duration to the Next.js API route at \path{/api/predict}. That route forwards the multipart request to Flask at \path{/api/predict_image} and relays the JSON response to the browser. Flask can also receive programmatic JSON requests at \path{/api/predict}, where callers provide a numerical signal or R-peak sample indices. The proxy provides a single browser-facing request path, but it does not by itself provide authentication or make the service secure.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=1.2cm and 1.0cm,
+    box/.style={rectangle, draw=black, fill=blue!8, rounded corners, minimum height=1.0cm, text width=3.0cm, align=center, font=\small},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (browser) [box] {Browser\\Next.js interface};
+    \node (proxy) [box, right=of browser] {Next.js API proxy};
+    \node (flask) [box, right=of proxy] {Flask API\\\code{app.py}};
+    \node (image) [box, below=of flask] {Image digitizer};
+    \node (features) [box, left=of image] {HRV processing};
+    \node (model) [box, left=of features] {Saved model pipeline};
+    \draw [arrow] (browser) -- node[above,font=\footnotesize] {image + duration} (proxy);
+    \draw [arrow] (proxy) -- node[above,font=\footnotesize] {multipart request} (flask);
+    \draw [arrow] (flask) -- (image);
+    \draw [arrow] (image) -- (features);
+    \draw [arrow] (features) -- (model);
+    \draw [arrow] (model) |- (flask);
+    \draw [arrow] (flask) -- (proxy);
+    \draw [arrow] (proxy) -- (browser);
+\end{tikzpicture}
+\caption{Current image-prediction architecture}
+\label{fig:system_architecture}
+\end{figure}
+
+The diagram shows the image route. A direct JSON request enters Flask at the numerical-input endpoint and skips the image digitizer. The returned sanity plot is generated in memory for image predictions and included as a data URI; it is intended for visual review rather than as proof of signal or prediction validity.
+
+The Flask process loads the serialized model artifact and its feature names and threshold during startup. Keeping the artifact in memory avoids reloading it for each request. The application does not persist per-patient state or prediction history in a database; each prediction uses the data supplied for that request.
+
+\section{Request and Response Flow}\label{sec:request_flow}
+
+\subsection{Image Prediction}\label{sec:image_prediction_route}
+
+The browser sends a \code{POST} request with \code{multipart/form-data} to the Next.js \path{/api/predict} route. The request contains \code{ecg_image} and \code{duration_seconds}. The Next.js route forwards these fields to Flask's \path{/api/predict_image} endpoint. Flask validates that the duration is between 5 and 3600 seconds, decodes the image, derives the effective sampling rate from the extracted width and duration, and rejects rates outside 50--2000 Hz. It then digitizes the image, detects beats, calculates features, and runs the inference path.
+
+A successful Flask response contains \code{label}, \code{probability}, \code{threshold_used}, \code{beats_detected}, \code{sampling_rate_used}, and \code{plot_uri}. The plot is a base64-encoded PNG data URI. Invalid inputs handled by the route return structured error JSON, commonly with HTTP 400; unexpected processing errors are logged and return a generic HTTP 500 response. The upload-size limit is 16 MB.
+
+\subsection{Numerical Prediction}\label{sec:numerical_prediction_route}
+
+The Flask \path{/api/predict} endpoint accepts JSON containing a numeric \code{sampling_rate} and exactly one of \code{r_peaks} or \code{ecg_signal}. The arrays must be non-empty. For an ECG signal, Flask calls NeuroKit2 to clean the signal and detect peaks. For supplied R-peak indices, signal cleaning and peak detection are skipped and the peak intervals are passed to feature extraction. The response includes \code{label}, \code{probability}, and \code{threshold_used}; \code{beats_detected} is included when peaks are provided directly. This endpoint does not return an image plot.
+
+\subsection{Health Check}\label{sec:health_route}
+
+The Flask \path{/health} endpoint reports the state of the loaded model artifacts. It returns JSON fields \code{status}, \code{model_name}, and \code{threshold}; the HTTP status is 200 when the model, threshold, and feature names are loaded, and 503 when the service is not ready. This is a readiness check, not a model-quality or clinical-validity check.
+
+\section{Data Flow}\label{sec:dfd}
+
+The logical data flow can be summarized as:
+\begin{enumerate}
+    \item \textbf{Input:} A browser sends an image and duration, or an API caller sends signal/peak data and sampling rate.
+    \item \textbf{Preparation:} The image route transforms image columns into samples; the JSON route already has numerical input.
+    \item \textbf{Signal analysis:} NeuroKit2 cleans waveforms and detects peaks when signal input is used; direct R-peak input skips those steps.
+    \item \textbf{Feature calculation:} The service validates the minimum beat count, filters RR intervals, and calculates seven features.
+    \item \textbf{Inference:} The loaded artifact evaluates features in its recorded order and the service applies its complemented-score threshold.
+    \item \textbf{Output:} The API returns prediction data and, for image input, the waveform diagnostic plot.
+\end{enumerate}
+
+Validation gates occur at the service boundary and during feature construction: request fields and sampling rate are checked, image dimensions and trace density are checked by the digitizer, and the feature function enforces its beat and interval minimums. These checks reject inputs outside programmed limits, but they do not verify that a correctly formatted signal is physiologically representative.
+
+\section{Module Design}\label{sec:module_design}
+
+\begin{table}[htbp]
+\centering
+\caption{Primary Runtime Modules}
+\label{tab:module_design}
+\begin{tabularx}{\textwidth}{p{4.4cm} X}
+\toprule
+\textbf{Module} & \textbf{Responsibility} \\
+\midrule
+\path{frontend/src/app/page.tsx} and API route & Browser interface and forwarding prediction requests to Flask. \\
+\code{app.py} & Artifact loading, health status, request validation, inference orchestration, response formatting, and diagnostic plot generation. \\
+\path{src/image_to_signal.py} & RGB image decoding and heuristic extraction of a one-dimensional trace. \\
+\path{src/raw_to_hrv_features.py} & NeuroKit2 cleaning and peak detection, RR filtering, seven-feature calculation, and optional direct R-peak feature generation. \\
+\path{train/train.py} & PhysioNet window preparation, grouped cross-validation, model threshold selection, final Random Forest fitting, and serialization. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Feature and Artifact Contract}\label{sec:feature_artifact_contract}
+
+The feature function returns a one-row Pandas DataFrame with the seven columns in \code{ARREST_FEATURES}. Before inference, the Flask service selects columns in the order stored in the serialized artifact. The artifact contains the fitted model, threshold, and ordered feature names. This ordering is part of the interface contract: a future change to feature names, definitions, or order must be coordinated with model training and artifact generation.
+
+The offline training script is separate from the request path. It downloads the referenced PhysioNet recordings when needed, constructs feature windows, performs record-grouped cross-validation, selects a threshold, fits the final Random Forest, and serializes the artifact. The model-comparison outputs contain model-specific thresholds that differ from the threshold loaded by the Flask service; those outputs must be reconciled with the deployed artifact before release.
+
+\section{Design Constraints}\label{sec:design_constraints}
+
+The image method assumes a predominantly uniform background and a trace that contrasts with it. It has no physical voltage calibration, and its time scale depends on the user-supplied duration. The model requires a minimum number of beats and the exact seven-feature schema. The application stores no patient state and implements no longitudinal or patient-relative model. Each request is processed independently and has no access to a patient's previous measurements.
+
+The service boundary separates technical validity from physiological validity. A decoded image and accepted sampling rate only show that the input passed implementation checks; they do not prove that the image contains a single calibrated ECG lead or that the reconstructed samples preserve clinically meaningful timing. The response plot supports review of the detected peaks but is not a quality certificate. Clear reporting of these boundaries is consistent with prediction-model reporting and responsible-health-ML guidance \cite{moons2015transparent, wiens2019do}.
+
+The runtime probability and threshold convention is a material design constraint. The service currently complements the model's class-1 probability and applies the complemented threshold. The training script assigns class 1 to SDDB pre-arrest windows, so this runtime transformation reverses the intended threshold direction for an artifact produced by that script. The mismatch is documented in Section~\ref{sec:runtime_score_convention}; it must be reconciled and tested before the endpoint's predictions can be interpreted. The comparison CSV also reports a different Random Forest threshold. A versioned release should bind the model, feature schema, threshold, positive-class definition, dataset specification, and evaluation output together.
+
+The Flask service enforces a 16 MB request-body limit, and the image digitizer caps processing width at 20,000 pixels. These limits bound certain resource inputs but are not a substitute for deployment security controls, load testing, or memory profiling. Error responses and the sanity plot improve inspectability where available, but neither establishes that all failure cases have been tested or that a successful prediction is clinically meaningful.

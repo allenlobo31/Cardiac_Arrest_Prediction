@@ -1,0 +1,101 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 1
+% INTRODUCTION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{INTRODUCTION}\label{chap:introduction}
+
+\onehalfspacing
+
+\section{Background and Motivation}\label{sec:background}
+
+An electrocardiogram (ECG) records electrical activity associated with cardiac cycles. A typical ECG cycle contains the P wave, QRS complex, and T wave, corresponding broadly to atrial depolarization, ventricular depolarization, and ventricular repolarization. The R-peak is a prominent point within the QRS complex and is commonly used to locate beats; intervals between successive detected R-peaks form the basis of RR-interval analysis. QRS detection is a long-standing signal-processing task, with methods such as the Pan--Tompkins algorithm combining filtering and decision rules to identify candidate beats \cite{pan1985real}.
+
+Variation in the timing between beats, commonly analysed as heart-rate variability (HRV), can describe aspects of autonomic regulation. The European Society of Cardiology and the North American Society of Pacing and Electrophysiology established standard definitions and measurement conventions for HRV \cite{camm1996heart}. HRV has been studied in relation to cardiovascular outcomes, but its values depend on recording duration, signal quality, and clinical context; it is not, by itself, a diagnosis of a specific cardiac event \cite{shaffer2017overview, algra1993heart}.
+
+ECG data may be available as digital samples, but users may also encounter a plot exported as an image. A rendered plot cannot be passed directly to numerical signal-processing algorithms: the waveform must first be segmented and converted from image coordinates into a one-dimensional sequence. ECG digitization research describes this as a distinct processing problem involving trace extraction and, where possible, calibration \cite{badilini2005ecg, ravelli2021ecg}. This project explores a software workflow that reconstructs a trace from a clean digital plot, detects beats, calculates a compact HRV feature vector, and estimates a pre-arrest class using a trained classifier.
+
+The project is titled \textbf{\ProjectTitle}. Its technical target is a model classifying HRV windows derived from normal-sinus-rhythm and pre-arrest recordings. The system does not interpret ST segments, identify coronary occlusion, or diagnose myocardial infarction. Acute myocardial infarction and cardiac arrest are distinct clinical conditions; while they may be related, an HRV-based model output must not be presented as a diagnosis of myocardial ischemia or impending arrest \cite{moons2015transparent, wiens2019do}.
+
+\section{Problem Statement}\label{sec:problem_statement}
+
+The deployed application must convert supported inputs into a consistent model feature vector while rejecting inputs that cannot support the computation. The project addresses five connected engineering questions:
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Image-to-signal reconstruction:} How can a clean digital ECG plot be approximated as a discrete signal when the original voltage samples and physical calibration may not be available? The digitizer maps an image \(I(x,y)\) to a one-dimensional sequence \(s[x]\), and must account for background estimation, foreground selection, and inversion of vertical image coordinates. Plot annotations, gridlines, and labels can interfere with this mapping.
+    \item \textbf{Signal processing and beat detection:} How can R-peaks and interval-based HRV measures be obtained from a reconstructed signal with arbitrary pixel-derived amplitude? The application delegates signal cleaning and peak detection to NeuroKit2 \cite{makowski2021neurokit2}; its input checks and beat-count requirements must be respected.
+    \item \textbf{Feature extraction:} How should interval bounds and median-relative filtering be applied, and what happens when too few valid intervals remain? The resulting seven-feature vector must follow the model's expected schema; the implementation's limits are described in Chapter~\ref{chap:methodology}.
+    \item \textbf{Model deployment:} How can a persisted classifier be served while making its inputs, score transformation, threshold, and limitations explicit? The running service applies its configured probability convention and threshold, whose alignment with evaluation artifacts remains a documented limitation.
+    \item \textbf{Modality gap:} How should the loss and possible artifacts introduced by image digitization be distinguished from model performance on numerical signals? Software execution alone cannot establish that an image-derived signal is physiologically faithful.
+\end{enumerate}
+
+The implementation addresses these questions through heuristic image digitization, NeuroKit2 signal processing, seven-feature extraction, a serialized Random Forest pipeline, and a Flask API used by a Next.js web client.
+
+\section{Project Objectives}\label{sec:objectives}
+
+\begin{enumerate}[label=\textbf{1.}]
+    \item Extract a waveform trace from a supported digital ECG plot using background estimation, color-distance thresholding, column-wise aggregation, and interpolation of missing columns.
+    \item Use NeuroKit2 to clean the reconstructed or supplied signal and detect R-peaks, while documenting that the application uses the library's configured defaults.
+    \item Calculate the deployed model's seven HRV features in its required order, enforce the 150-detected-beat gate, and apply the implemented RR-interval filters.
+    \item Load the serialized Random Forest pipeline and return its configured score, class, and threshold without presenting the output as a calibrated clinical risk estimate.
+    \item Provide Flask endpoints and a Next.js workflow for image-based prediction; include a plot of the cleaned signal and detected peaks as a review aid.
+    \item Describe the supplied model-comparison artifacts in their retrospective context, following transparent prediction-model reporting and responsible health-machine-learning principles \cite{moons2015transparent, wiens2019do}.
+\end{enumerate}
+
+\section{Scope and Assumptions}\label{sec:scope_assumptions}
+
+\subsection{Project Scope}
+\begin{itemize}
+    \item The software is an educational and research prototype, not a certified or clinically validated medical device.
+    \item The image route is intended for clean digital ECG plots with a high-contrast trace and a largely uniform background. Photographs of paper ECGs, skewed images, and busy clinical printouts are not reliably supported.
+    \item The primary classification target is Normal versus Pre-arrest, derived from the training labels described in Chapter~\ref{chap:methodology}; it is not a general-purpose arrhythmia classifier.
+    \item The runtime model expects seven RR-interval-derived HRV features. It does not use a patient-specific history or a frequency-domain feature set.
+\end{itemize}
+
+\subsection{Operational Assumptions}
+\begin{itemize}
+    \item The user supplies an accurate duration for an uploaded image. The service estimates sampling frequency from the extracted signal length divided by this duration.
+    \item At least 150 beats are required for feature calculation. The image endpoint also checks that the implied sampling rate is between 50 and 2000 Hz and that duration is between 5 and 3600 seconds.
+    \item The predicted class is a model output for the supplied feature distribution; it is not a clinical risk score validated for individual care.
+\end{itemize}
+
+\section{HRV and Intended Prediction Task}\label{sec:significance}
+
+HRV analysis considers variation in intervals between consecutive beats. The deployed feature vector summarizes the mean RR interval, dispersion of RR intervals, successive-interval variation, the proportion of successive differences above 50 ms, and Poincaré-derived measures. HRV has multiple physiological determinants, and its interpretation depends on recording duration, signal quality, and context \cite{camm1996heart, shaffer2017overview}. Accordingly, a classifier trained on selected public datasets should not be assumed to generalize to other populations or recording conditions.
+
+The project label is tied to the data-construction procedure rather than to a bedside diagnosis: positive windows are selected relative to indexed ventricular-fibrillation onset in a limited set of retrospective recordings. The prediction target therefore reflects the distinction encoded by those selected records and windows. It does not establish that the same signal pattern identifies impending arrest in an unselected population, and it should not be interpreted without the target definition, sampling process, and validation design \cite{moons2015transparent, wiens2019do}.
+
+\subsection{Definitions of the Model Features}\label{sec:intro_hrv_definitions}
+
+Let \(r_i\) be the sample index of the \(i\)-th detected R-peak and \(f_s\) the sampling frequency in hertz. The interval between adjacent detected beats, in seconds, is
+\begin{equation}
+    RR_i = \frac{r_{i+1}-r_i}{f_s}.
+    \label{eq:intro_rr}
+\end{equation}
+The feature implementation retains intervals strictly between 0.3 and 2.0 seconds, then applies a median-relative deviation filter. If \(n\) retained intervals are denoted by \(RR_1,\ldots,RR_n\), their successive differences are \(\Delta RR_i=RR_{i+1}-RR_i\), for \(i=1,\ldots,n-1\). The features are:
+\begin{align}
+    \texttt{mean\_rr} &= \frac{1}{n}\sum_{i=1}^{n} RR_i, \label{eq:intro_meanrr}\\
+    \texttt{sdnn} &= \sqrt{\frac{1}{n}\sum_{i=1}^{n}(RR_i-\texttt{mean\_rr})^2}, \label{eq:intro_sdnn}\\
+    \texttt{rmssd} &= \sqrt{\frac{1}{n-1}\sum_{i=1}^{n-1}(\Delta RR_i)^2}, \label{eq:intro_rmssd}\\
+    \texttt{pnn50} &= \frac{1}{n-1}\sum_{i=1}^{n-1}\mathbb{I}(|\Delta RR_i|>0.05), \label{eq:intro_pnn50}\\
+    \texttt{sd1} &= \frac{\operatorname{std}(\Delta RR)}{\sqrt{2}}, \label{eq:intro_sd1}\\
+    \texttt{sd2} &= \sqrt{\max\left(2\operatorname{var}(RR)-\texttt{sd1}^2,0\right)}, \label{eq:intro_sd2}\\
+    \texttt{sd1\_sd2} &= \frac{\texttt{sd1}}{\texttt{sd2}+10^{-9}}. \label{eq:intro_sd1sd2}
+\end{align}
+Here \(\mathbb{I}\) is the indicator function, so \texttt{pnn50} is returned as a fraction from zero to one rather than as a percentage. The standard deviation and variance use NumPy's population convention. The implementation's minimum-beat rule and interval filters are software rules; they do not by themselves establish that beats are clinically valid or that artifacts have been fully removed.
+
+The Poincaré measures can be viewed using successive interval pairs \((RR_i,RR_{i+1})\). Their short- and long-axis summaries are computed in the implementation as \(\texttt{sd1}=\operatorname{std}(\Delta RR)/\sqrt{2}\) and \(\texttt{sd2}=\sqrt{\max(2\operatorname{var}(RR)-\texttt{sd1}^2,0)}\). These equations follow the project's population-variance convention; they are not an independent clinical interpretation. The ratio \(\texttt{sd1\_sd2}\) is a derived feature and should not be treated as a direct measure of sympathovagal balance. Chapter~\ref{chap:methodology} gives the complete feature-processing sequence.
+
+\section{Limitations of the Intended Prediction Task}\label{sec:task_limitations}
+
+\begin{enumerate}
+    \item \textbf{Risk class versus diagnosis:} The model output is not evidence of myocardial infarction, coronary thrombosis, or cardiac arrest. It is not a substitute for clinical assessment.
+    \item \textbf{Image scale:} The image digitizer estimates waveform shape in pixel coordinates. It does not identify physical voltage calibration or recover millivolts from the plot; consequently, it cannot recover calibrated waveform amplitude.
+    \item \textbf{Image artifacts:} Axes, legends, labels, gridlines, and background variation can be selected as foreground pixels and distort the reconstructed trace.
+    \item \textbf{Validation boundary:} Evaluation artifacts are based on retrospective data from selected PhysioNet records. The project does not provide prospective, external, or clinical validation.
+    \item \textbf{Modality gap:} The model-comparison features are derived from numerical recordings, whereas the deployed image endpoint estimates samples from pixel coordinates. The reported model metrics do not measure digitization error or end-to-end image-to-prediction performance.
+    \item \textbf{Threshold and score consistency:} The saved model threshold and the model-comparison results are not consistent, and the application complements the raw model probability before applying its threshold. The returned score must not be interpreted as a calibrated individual clinical risk.
+\end{enumerate}
+
+\section{Report Organization}\label{sec:organization}
+
+Chapter~2 reviews relevant literature. Chapter~3 describes system requirements. Chapter~4 documents the datasets, features, image processing, and model workflow. Chapter~5 presents the deployed architecture. Chapter~6 describes implementation details. Chapter~7 sets out verification cases and their evidence status. Chapter~8 analyses the supplied evaluation results and figures. Chapter~9 summarizes conclusions and future work.

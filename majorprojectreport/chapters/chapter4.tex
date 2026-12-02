@@ -1,0 +1,215 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 4
+% METHODOLOGY
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{METHODOLOGY}\label{chap:methodology}
+
+\onehalfspacing
+
+\section{Processing Workflow}\label{sec:method_framework}
+
+The deployed image workflow is a sequence of image decoding, trace extraction, signal cleaning, R-peak detection, feature calculation, and model inference. The service can also bypass image processing when a caller supplies signal samples or R-peak indices to the JSON endpoint. Figure~\ref{fig:methodology_pipeline} summarizes the image route.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    block/.style={rectangle, draw=black, fill=blue!8, text width=11cm, align=center, rounded corners, minimum height=0.8cm, font=\small},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node (image) [block] {ECG plot image and duration};
+    \node (digitize) [block, below of=image] {Pillow / NumPy image decoding and column-wise trace extraction};
+    \node (signal) [block, below of=digitize] {NeuroKit2 signal cleaning and R-peak detection};
+    \node (gate) [block, below of=signal] {At least 150 detected beats; otherwise return an input error};
+    \node (features) [block, below of=gate] {Seven RR-based HRV features};
+    \node (model) [block, below of=features] {Saved scikit-learn pipeline, probability transformation, and threshold};
+    \node (output) [block, below of=model] {JSON prediction and detected-peak sanity plot};
+    \draw [arrow] (image) -- (digitize);
+    \draw [arrow] (digitize) -- (signal);
+    \draw [arrow] (signal) -- (gate);
+    \draw [arrow] (gate) -- (features);
+    \draw [arrow] (features) -- (model);
+    \draw [arrow] (model) -- (output);
+\end{tikzpicture}
+\caption{Implemented image-based prediction workflow}
+\label{fig:methodology_pipeline}
+\end{figure}
+
+The image route can be represented as a composition of processing stages:
+\begin{equation}
+    B \xrightarrow{D} I \in \mathbb{R}^{H\times W\times 3}
+    \xrightarrow{S} s \in \mathbb{R}^{W}
+    \xrightarrow{P} \{r_i\}_{i=1}^{n}
+    \xrightarrow{F} \mathbf{x} \in \mathbb{R}^{7}
+    \xrightarrow{M} (\hat{y},p),
+    \label{eq:method_stage_map}
+\end{equation}
+where \(B\) is the uploaded image, \(D\) decodes and optionally resizes it, \(S\) segments and aggregates pixels into a one-dimensional signal, \(P\) cleans the signal and detects peaks, \(F\) constructs the HRV feature row, and \(M\) applies the serialized model and runtime decision rule. The JSON endpoint can skip image decoding and digitization when it receives a numeric signal or supplied peak indices. Each transition has its own validation boundaries; passing one stage does not prove that the preceding representation is physiologically accurate.
+
+The image operations scan the pixel array and therefore have work proportional to \(H W\); interpolation and feature construction scale with image width \(W\) and beat count \(n\), respectively. Forest inference visits one decision path per tree, so its work depends on the number and depth of the trees. These are algorithmic order estimates, not measured latency results. For large uploads, image decoding and pixel-level processing are expected to matter more than the seven-feature model inference.
+
+\section{Dataset and Window Construction}\label{sec:dataset_provenance}
+
+The training script uses the MIT-BIH Normal Sinus Rhythm Database (NSRDB) and Sudden Cardiac Death Holter Database (SDDB), available through PhysioNet \cite{goldberger2000physiobank}. The source code selects 18 NSRDB records and 20 SDDB records with documented ventricular-fibrillation onset times. For each record, it derives five-minute windows at two-minute intervals. Normal windows are sampled from the NSRDB record after approximately two hours; positive windows end between one and thirty minutes before the indexed VF onset. The training feature builder requires at least 150 RR intervals after the absolute interval-range filter and before the median-relative filter.
+
+Each analysis window is 300 seconds long, and adjacent windows are offset by 120 seconds. Thus neighboring windows from the same recording overlap by 180 seconds. This increases the number of feature rows but also creates substantial within-record dependence. Normal windows end from the two-hour point onward at the configured stride; pre-arrest windows end at offsets from 60 to 1800 seconds before the indexed VF onset.
+
+The provided feature CSV contains 570 windows: 270 normal windows from 18 NSRDB records and 300 pre-arrest windows from 20 SDDB records. The positive-window prevalence is \(300/570 \approx 0.526\). These 570 rows are nested within 38 source records and should not be treated as 570 independent observations. The training script uses five-fold GroupKFold cross-validation with record identifiers as groups for its out-of-fold Random Forest predictions. The raw PhysioNet recordings are fetched by the training script and are not included in the \path{report/} evaluation artifact folder. Dataset availability and version should be recorded when reproducing a run.
+
+The positive-window selection is anchored to the database's indexed VF onset, whereas normal windows are selected from normal-sinus-rhythm records. This construction creates a retrospective, database-specific classification task: it does not represent a prospective cohort in which the model is asked to identify an unknown future event. In addition, the windows extracted from a given record share acquisition and subject characteristics. Grouping by record reduces direct overlap between training and held-out folds, but results can still depend on the small set of source records and the particular database mix \cite{roberts2017crossvalidation}.
+
+The classes also come from different databases. Differences in subject populations, recording equipment, or acquisition conditions could therefore be associated with the class label and become potential confounders. The available evaluation does not establish whether the classifier relies only on pre-arrest physiology. This database-specific label construction and potential source confounding limit interpretation of the model as a general predictor.
+
+During grouped cross-validation, all windows with the same record identifier are kept in a single fold. This reduces direct overlap between training and held-out windows from that record, but does not remove temporal overlap within a fold or establish performance on independent databases. With 38 records divided across five folds, each held-out fold contains only a small number of records; between-record variation may therefore make fold-level results unstable.
+
+\section{Image-to-Signal Conversion}\label{sec:digitization_heuristic}
+
+The function \code{image_to_ecg_signal} in \code{src/image_to_signal.py} decodes the uploaded image as RGB and rejects images smaller than 20 by 20 pixels. Images wider than 20,000 pixels are resized to that maximum width. Let the resulting image have height $H$ and width $W$.
+
+\subsection{Background Estimation and Segmentation}
+The algorithm concatenates four $5\times5$ corner patches and uses their component-wise median as the estimated background color $\mathbf{c}_{bg}$. For each pixel $(x,y)$, it computes Euclidean RGB distance:
+\begin{equation}
+    d(x,y) = \left\lVert \mathbf{I}(x,y)-\mathbf{c}_{bg}\right\rVert_2.
+\end{equation}
+The foreground threshold is the larger of 30 and one quarter of the maximum distance in the image. Pixels above the threshold are treated as trace candidates. This rule does not distinguish an ECG line from other high-contrast content.
+
+Equivalently, if \(d_{\max}\) is the largest pixel distance in the image, the implementation uses
+\begin{equation}
+    \theta = \max(30,\;0.25d_{\max}), \qquad
+    M(x,y)=\mathbb{I}\bigl(d(x,y)>\theta\bigr),
+    \label{eq:digitizer_mask}
+\end{equation}
+where \(M\) is the binary foreground mask. The corner-patch median is resistant to a minority of atypical corner pixels, but assumes that the sampled corners represent the image background. The global maximum also creates a non-local failure mode: one very dark annotation can raise \(\theta\) enough to exclude a faint ECG trace elsewhere in the image.
+
+\subsection{Column Aggregation and Signal Centering}
+For each column containing foreground pixels, the candidate trace coordinate is the midpoint between its minimum and maximum row, rather than the average of all foreground pixels. Missing columns are interpolated linearly. If fewer than half of the image columns contain foreground pixels, the function reports an error. The vertical coordinate is inverted and the resulting vector is centered by subtracting its mean:
+\begin{equation}
+    s[x] = -\bigl(y[x]-\overline{y}\bigr), \quad x=0,\ldots,W-1.
+\end{equation}
+Using the foreground-row range midpoint avoids weighting the estimate by how many dark pixels appear in a column, but a stray pixel far from the trace can move that midpoint substantially. The half-column rule is a sparsity guard, not a signal-quality test; for example, a continuous axis line can satisfy it. Linear interpolation fills missing column values but synthesizes no new ECG information.
+
+The signal has arbitrary pixel-derived amplitude. Given duration $T$, the service computes:
+\begin{equation}
+    f_s = \frac{W}{T}.
+\end{equation}
+It then rejects an implied sampling rate outside 50--2000 Hz. Since $T$ is manually supplied, an incorrect duration produces an incorrect time base.
+
+\subsection{Effect of Duration Error}\label{sec:duration_error}
+
+The effect of an incorrect user-supplied duration can be described directly. Let the true duration be \(T\), and let the supplied value be \(T'=\alpha T\), with \(\alpha>0\). The computed sampling rate is \(f_s'=W/T'=f_s/\alpha\). For unchanged detected peak indices, the resulting intervals are
+\begin{equation}
+    RR_i' = \frac{r_{i+1}-r_i}{f_s'} = \alpha RR_i.
+    \label{eq:duration_scaled_rr}
+\end{equation}
+If the same intervals survive the absolute interval filter, the scale-dependent features change as
+\begin{align}
+    \texttt{mean\_rr}' &= \alpha\,\texttt{mean\_rr}, &
+    \texttt{sdnn}' &= \alpha\,\texttt{sdnn}, &
+    \texttt{rmssd}' &= \alpha\,\texttt{rmssd}, \\
+    \texttt{sd1}' &= \alpha\,\texttt{sd1}, &
+    \texttt{sd2}' &= \alpha\,\texttt{sd2}, &
+    \texttt{sd1\_sd2}' &= \texttt{sd1\_sd2}.
+\end{align}
+By contrast, \texttt{pnn50} uses the absolute 50 ms difference threshold:
+\begin{equation}
+    \texttt{pnn50}' =
+    \operatorname{mean}\left(\left|\Delta RR_i\right|>\frac{0.05}{\alpha}\right).
+    \label{eq:duration_scaled_pnn50}
+\end{equation}
+Thus the feature vector is not transformed uniformly by a duration error. In addition, if scaled intervals cross the 0.3 or 2.0 second limits, the retained interval set itself changes. The configured sampling-rate bounds can catch some extreme errors, but a plausible incorrect duration may pass validation and still alter the prediction inputs.
+
+\subsection{Calibration and Information Loss}\label{sec:digitizer_limits}
+
+The image routine does not use a known ECG grid to recover physical voltage or time calibration. Its amplitude is expressed in centered pixel coordinates, so it cannot produce calibrated QRS amplitude, ST-segment level, or other morphology-based measurements. This differs from digitization methods that explicitly use grid geometry and scale information \cite{badilini2005ecg, ravelli2021ecg}. The runtime model consequently uses interval-based features, but even their timing depends on the user-supplied duration and the horizontal pixel resolution.
+
+As an idealized quantization analysis, suppose each detected peak location has an independent uniform sub-pixel rounding error over one pixel interval. The error variance for a difference between two peak locations is then \(1/(6f_s^2)\), corresponding to a standard deviation of \(1/(\sqrt{6}f_s)\) seconds. At an implied sampling rate of 250 Hz, this idealized value is about 1.6 ms. It is not a measured error bound for the full digitizer: segmentation errors, false foreground pixels, interpolation, and inaccurate duration can dominate this quantization-only estimate.
+
+\section{Signal Cleaning and R-Peak Detection}\label{sec:signal_preprocessing}
+
+For image and raw-signal requests, \code{ecg_signal_to_features} calls NeuroKit2's \code{ecg_clean} and \code{ecg_peaks} functions using the supplied sampling rate \cite{makowski2021neurokit2}. The application uses the library defaults; it does not explicitly configure a filter order or a separate Pan--Tompkins stage. Detected peak indices are passed to the feature function. The API also supports receiving R-peak sample indices directly, in which case signal cleaning and peak detection are not performed.
+
+This design delegates signal cleaning and peak detection to a maintained library rather than adding project-specific filter parameters. The exact behavior is determined by the installed NeuroKit2 version and its defaults; the project does not independently validate those routines on the pixel-derived image signals. When callers supply peak indices directly, the service trusts those indices and does not apply waveform cleaning, morphology checks, or an independent beat detector. Only the subsequent interval and feature guards are applied.
+
+The image-prediction plot marks detected peaks on the cleaned waveform so the result can be inspected. It is a review aid rather than a quality certificate: a plausible-looking plot does not prove that every beat was detected correctly or that the source image represented a single calibrated ECG lead.
+
+\section{Feature Extraction}\label{sec:hrv_feature_extraction}
+
+Let $r_i$ denote successive R-peak sample indices and $f_s$ the sampling rate. The RR intervals in seconds are
+\begin{equation}
+    RR_i = \frac{r_{i+1}-r_i}{f_s}.
+\end{equation}
+The feature function first requires at least 150 supplied peaks. It keeps intervals strictly between 0.3 and 2.0 seconds, then retains intervals whose relative distance from the median interval is below 0.3. At least 149 intervals must remain after the first filter. No separate frequency-domain features are computed.
+
+There is a small distinction between the training and runtime guards. Training requires at least 150 RR intervals after the 0.3--2.0 second filter. Runtime requires at least 150 supplied peaks and then at least 149 intervals after that range filter. Both paths apply the median-relative filter afterward, but neither rechecks the interval count after that second filter. The remaining sample count can therefore be lower than the initial guard implies; this boundary is recorded as verification case V-04 in Chapter~\ref{chap:testing}. The median-relative rule is a deterministic outlier screen, not an expert identification of ectopic or artifact-contaminated beats.
+
+The model vector is formed from the filtered interval sequence and successive differences $\Delta RR_i=RR_{i+1}-RR_i$:
+\begin{align}
+    \texttt{mean\_rr} &= \operatorname{mean}(RR), \\
+    \texttt{sdnn} &= \operatorname{std}(RR), \\
+    \texttt{rmssd} &= \sqrt{\operatorname{mean}((\Delta RR)^2)}, \\
+    \texttt{pnn50} &= \operatorname{mean}(|\Delta RR|>0.05), \\
+    \texttt{sd1} &= \frac{\operatorname{std}(\Delta RR)}{\sqrt{2}}, \\
+    \texttt{sd2} &= \sqrt{\max(2\operatorname{var}(RR)-\texttt{sd1}^2,0)}, \\
+    \texttt{sd1\_sd2} &= \frac{\texttt{sd1}}{\texttt{sd2}+10^{-9}}.
+\end{align}
+These calculations use NumPy's default population standard deviation and variance. \texttt{pnn50} is a fraction between zero and one, not a percentage in the range zero to one hundred. The feature order is stored in \code{ARREST_FEATURES} and in the serialized model artifact.
+
+The features summarize different but related aspects of the interval series. Mean RR captures the average interval; SDNN describes overall dispersion within the selected window; RMSSD and pNN50 emphasize successive interval changes; SD1 and SD2 are geometrical summaries of successive-interval variation. Their interpretation depends on beat-detection quality and the recording conditions, and correlated derived measures should not be treated as independent physiological evidence \cite{camm1996heart, shaffer2017overview}. The current filtering rules provide deterministic inputs for the model but do not constitute expert adjudication of ectopic beats or a clinical quality-control protocol.
+
+\subsection{Poincar\'e Relationships and Feature Dependence}\label{sec:poincare_relationships}
+
+For successive interval pairs \(x_i=RR_i\) and \(y_i=RR_{i+1}\), define coordinates along and perpendicular to the identity line:
+\begin{equation}
+    u_i=\frac{x_i+y_i}{\sqrt{2}}, \qquad
+    v_i=\frac{y_i-x_i}{\sqrt{2}}.
+\end{equation}
+The implemented short-axis descriptor is the population standard deviation of \(v_i\), giving
+\begin{equation}
+    \texttt{sd1}^2 = \frac{1}{2}\operatorname{var}(\Delta RR).
+\end{equation}
+For a stationary interval series, the variance of adjacent intervals can be treated as approximately equal. Under that approximation, the long-axis variance satisfies
+\begin{equation}
+    \texttt{sd2}^2 \approx
+    2\operatorname{var}(RR)-\texttt{sd1}^2.
+\end{equation}
+This is the radicand used by the implementation, with a zero clamp to avoid a negative value from finite-sample behavior. The identity is approximate when adjacent intervals have different variances, and the clamp is a numerical safeguard rather than a physiological adjustment.
+
+The feature set also contains algebraic redundancy. With population variance,
+\begin{equation}
+    \texttt{rmssd}^2
+    = \operatorname{var}(\Delta RR)
+      + \bigl(\operatorname{mean}(\Delta RR)\bigr)^2
+    = 2\,\texttt{sd1}^2
+      + \bigl(\operatorname{mean}(\Delta RR)\bigr)^2.
+\end{equation}
+The mean successive difference equals \((RR_n-RR_1)/(n-1)\), so when there is little net drift across the window, \(\texttt{rmssd}\) is approximately \(\sqrt{2}\,\texttt{sd1}\). When the \texttt{sd2} clamp is inactive, \(\texttt{sd2}^2=2\,\texttt{sdnn}^2-\texttt{sd1}^2\). These relationships help explain correlations among the plotted features; feature importance does not turn correlated descriptors into independent or causal physiological evidence.
+
+\section{Model and Runtime Decision}\label{sec:model_inference}
+
+The application loads the model object, threshold, and ordered feature names from \path{train/arrest_model.joblib}. The training script uses a balanced 300-tree Random Forest with a fixed random seed and selects a threshold using Youden's $J$ statistic from grouped out-of-fold predictions. The saved artifact's threshold is 0.421.
+
+For a Random Forest, the probability estimate is formed by aggregating the class probabilities from its trees \cite{breiman2001randomforest}. The training script assigns label \(1\) to SDDB pre-arrest windows and label \(0\) to NSRDB normal windows; it uses the positive-class probability in column 1 of the out-of-fold predictions. The \code{class\_weight="balanced"} setting adjusts the training contribution of the two classes, whose observed window counts are 300 and 270.
+
+\subsection{Threshold Selection}\label{sec:threshold_selection}
+
+For each candidate threshold \(\tau\), Youden's \(J\) is
+\begin{align}
+    J(\tau) &= \operatorname{sensitivity}(\tau)
+             + \operatorname{specificity}(\tau)-1 \\
+            &= \operatorname{TPR}(\tau)-\operatorname{FPR}(\tau), \\
+    \tau^\star &= \underset{\tau}{\operatorname{arg\,max}}\;J(\tau).
+\end{align}
+This criterion weights sensitivity and specificity equally; it does not encode the potentially different consequences of missed events and false alarms in a warning application. The training script selects \(\tau^\star\) from grouped out-of-fold predictions and reports threshold-dependent metrics on those same predictions. Because the operating threshold was selected on that set, those metrics may be optimistic for the selected operating point. No separate untouched test set is supplied in the current evaluation artifacts.
+
+\subsection{Runtime Score Convention}\label{sec:runtime_score_convention}
+
+At inference, the application obtains the model's positive-class probability $p_{raw}$, transforms it to $p=1-p_{raw}$, and applies a correspondingly transformed threshold of $1-0.421=0.579$. It returns ``Pre-arrest'' when $p\geq0.579$ and ``Normal'' otherwise. The returned score therefore follows the code's complemented probability convention. The threshold is inconsistent with the Random Forest threshold in \path{report/model_comparison.csv} (0.490); this discrepancy is reported rather than silently reconciled.
+
+The class mapping in the current training script makes the effect of this transformation explicit. For an artifact produced by that script, \(p_{raw}\) is the probability of label \(1\), which is the pre-arrest class. The runtime decision is therefore
+\begin{equation}
+    1-p_{raw}\geq0.579
+    \quad\Longleftrightarrow\quad
+    p_{raw}\leq0.421.
+\end{equation}
+Thus, under the current training-label convention, the runtime assigns ``Pre-arrest'' when the model's pre-arrest probability is at or below 0.421. This reverses the expected threshold direction and is inconsistent with the training labels. The probability orientation and decision rule must be reconciled and tested before the endpoint's predictions can be interpreted. This is separate from the comparison-CSV threshold discrepancy: the serialized artifact stores 0.421, while the CSV lists 0.490 for Random Forest and 0.421 for the RBF SVM.

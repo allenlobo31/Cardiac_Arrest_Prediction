@@ -1,0 +1,125 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 6
+% IMPLEMENTATION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{IMPLEMENTATION}\label{chap:implementation}
+
+\onehalfspacing
+
+The implementation has two separate lifecycles. The offline training program constructs the dataset, evaluates the estimator, and serializes the model artifact. The online Flask service loads that artifact and processes prediction requests. The following sections describe the implementation as it exists in the repository; where runtime and training behavior differ, the distinction is stated explicitly.
+
+\section{Image Digitization}\label{sec:image_implementation}
+
+The function \code{image_to_ecg_signal} in \path{src/image_to_signal.py} converts uploaded image bytes into a one-dimensional array with one sample per image column. It uses Pillow to decode and convert the image to RGB, then casts the pixel array to 32-bit floating point. Images wider than 20,000 pixels are proportionally resized before the pixel operations. The resulting image must be at least 20 pixels wide and 20 pixels high.
+
+\subsection{Background Estimation and Foreground Mask}
+
+The digitizer estimates the background as the component-wise median of four $5\times5$ patches at the image corners. It then computes the Euclidean RGB distance between each pixel and this estimate. A pixel is treated as foreground when its distance is greater than
+\[
+\theta=\max\left(30,\;0.25\max_{x,y}d(x,y)\right),
+\]
+where $d(x,y)$ is the color distance at pixel $(x,y)$. This heuristic is deterministic, but it does not distinguish an ECG trace from other contrasting content such as grid lines, labels, or axes. A low-contrast or non-uniform background can therefore affect the extracted signal.
+
+\subsection{Column Aggregation and Signal Construction}
+
+For each image column, the implementation finds the smallest and largest row indices classified as foreground and uses their midpoint as that column's signal value. It rejects the image if no foreground pixels are detected or if fewer than half of the columns contain foreground pixels. Missing column values are filled by linear interpolation. The resulting array is vertically inverted and centered by subtracting its mean:
+\[
+s[x]=-\left(y[x]-\overline{y}\right).
+\]
+The amplitude scale remains in pixels and is not calibrated to millivolts. The application derives the sampling rate from the digitized width $W$ and user-supplied duration $T$, using $f_s=W/T$. The maximum-width limit bounds one aspect of image processing but does not constitute a complete memory or deployment-resource guarantee.
+
+The image function raises \code{ValueError} for undecodable files, images below the minimum dimensions, images with no detected foreground, and traces that are too sparse. The Flask image route converts these expected input errors into JSON responses with HTTP 400; unexpected exceptions are logged and returned as HTTP 500.
+
+\section{Feature Computation}\label{sec:feature_implementation}
+
+The module \path{src/raw_to_hrv_features.py} exposes two input paths. The waveform path uses \code{ecg_signal_to_features}. It converts the signal to a NumPy array and calls NeuroKit2's \code{ecg_clean} and \code{ecg_peaks} functions with the supplied sampling rate. Detected R-peak indices are then passed to \code{r_peaks_to_features}. The implementation relies on NeuroKit2's selected function defaults; it does not configure a separate adaptive peak-threshold procedure in this module.
+
+Callers that already have R-peak sample indices use \code{r_peaks_to_features} directly, bypassing signal cleaning and peak detection. The indices are converted to RR intervals in seconds by dividing successive sample differences by $f_s$. The runtime function first requires at least 150 supplied peaks. It keeps intervals strictly between 0.3 and 2.0 seconds and requires at least 149 intervals to remain. It then removes intervals whose relative difference from the median is 30\% or greater. The implementation does not repeat the minimum-count check after this second filter, so unusually sparse or irregular input may leave too few intervals for stable feature estimates.
+
+The feature calculations use NumPy operations. In particular, \code{np.std} and \code{np.var} use their default population convention. The seven outputs are \code{mean_rr}, \code{sdnn}, \code{rmssd}, \code{pnn50}, \code{sd1}, \code{sd2}, and \code{sd1_sd2}; \code{pnn50} is a fraction between zero and one rather than a percentage. The function returns a one-row Pandas DataFrame with columns in \code{ARREST_FEATURES} order, not a dictionary. Before inference, the Flask service selects columns using the ordered feature names stored in the model artifact.
+
+The training feature generator applies the same interval range and median-relative rule, but its initial gate differs: it requires at least 150 RR intervals after the absolute range filter. At runtime, the gate is based on 150 supplied or detected peaks and at least 149 intervals after that filter. Consequently, the two paths use the same named calculations but do not enforce identical minimum-count conditions.
+
+\section{Inference and HTTP Service}\label{sec:api_implementation}
+
+The Flask application in \path{app.py} loads \path{train/arrest_model.joblib} during startup using Joblib. The artifact supplies the fitted estimator, training threshold, and ordered feature names. The model remains in process memory for subsequent requests, avoiding per-request deserialization. This implementation detail does not establish thread-safety or guarantee that concurrent requests cannot affect shared state.
+
+\subsection{Request Validation and Prediction Routes}
+
+The image prediction endpoint accepts multipart fields \code{ecg_image} and \code{duration_seconds}; its Flask route is \path{/api/predict_image}. It validates the duration against the implementation bounds of 5 to 3600 seconds, digitizes the image, computes $f_s=W/T$, and accepts only rates from 50 to 2000 Hz. It then invokes the shared feature and inference path.
+
+The JSON endpoint, \path{/api/predict}, requires a sampling rate within the same 50--2000 Hz range and exactly one of \code{r_peaks} or \code{ecg_signal}. Both inputs must be non-empty lists. The supplied data is converted to a numerical NumPy array before feature calculation. The application configures a 16 MB maximum request size. This limit restricts request-body size; it is not, on its own, a general protection against resource exhaustion.
+
+The \path{/health} endpoint reports \code{status}, \code{model_name}, and \code{threshold}. It returns HTTP 200 when the required model artifacts are loaded and HTTP 503 otherwise. For prediction requests, handled validation and feature errors return JSON error messages, while unexpected exceptions are logged and return a generic HTTP 500 response.
+
+\subsection{Probability Transformation and Decision Logic}
+
+For inference, the service orders the feature row according to the artifact's feature-name list and reads the estimator's class-1 probability $p_{\mathrm{raw}}$. It then computes
+\[
+p=1-p_{\mathrm{raw}},
+\qquad
+\theta_{\mathrm{runtime}}=1-\theta_{\mathrm{artifact}}.
+\]
+The result is labeled \emph{Pre-arrest} when $p\geq\theta_{\mathrm{runtime}}$ and \emph{Normal} otherwise. For an artifact threshold of 0.421, this produces a runtime threshold of 0.579.
+
+The training script assigns class 1 to pre-arrest windows. Therefore, for an artifact generated by that training script, complementing both the probability and threshold makes the runtime pre-arrest condition equivalent to $p_{\mathrm{raw}}\leq0.421$. This is the known score-orientation mismatch described in Section~\ref{sec:runtime_score_convention}; the implementation applies this transformation but does not resolve the mismatch.
+
+\subsection{Diagnostic Plot}
+
+For image predictions, the shared pipeline returns a Matplotlib diagnostic plot containing the cleaned signal and detected R-peaks, encoded as a PNG data URI in the JSON response. The plot is a review aid for the digitization and peak-detection result; it is not an automated signal-quality assessment or a guarantee of prediction validity. The numerical JSON endpoint does not include this plot.
+
+\section{Core Processing Pseudocode}\label{sec:pseudocode}
+
+\begin{algorithm}[htbp]
+\caption{Image-to-Feature Processing}
+\label{alg:image_digitization}
+\begin{algorithmic}[1]
+\Require Image bytes $B$, duration $T$
+\Ensure Feature row $\mathbf{x}$ and diagnostic signal data
+\State Decode $B$ as an RGB image; reject unreadable or undersized images
+\State If width exceeds 20,000 pixels, resize while preserving aspect ratio
+\State Estimate background from the four $5\times5$ corner patches
+\State Set threshold $\theta=\max(30,0.25\max(d))$ for RGB color distances $d$
+\State Mark pixels with distance greater than $\theta$ as foreground
+\For{each image column}
+    \State Set its trace coordinate to the midpoint of the foreground row range, if present
+\EndFor
+\State Reject if fewer than half the columns contain foreground pixels
+\State Interpolate missing column values, invert vertical direction, and center the signal
+\State Compute $f_s=W/T$; reject if outside 50--2000 Hz
+\State Clean the signal and detect R-peaks using NeuroKit2
+\State Reject if fewer than 150 beats are detected
+\State Compute the seven RR-based HRV features
+\State \Return feature row, cleaned signal, detected R-peaks, and $f_s$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{Runtime Model Decision}
+\label{alg:model_inference}
+\begin{algorithmic}[1]
+\Require Feature row $\mathbf{x}$, loaded artifact $(M,\theta,\mathcal{F})$
+\Ensure Label, runtime probability, and threshold
+\State Order $\mathbf{x}$ according to the artifact feature list $\mathcal{F}$
+\State $p_{\mathrm{raw}}\gets M.\mathrm{predict\_proba}(\mathbf{x})[1]$
+\State $p\gets 1-p_{\mathrm{raw}}$
+\State $\theta_{\mathrm{runtime}}\gets1-\theta$
+\If{$p\geq\theta_{\mathrm{runtime}}$}
+    \State label $\gets$ ``Pre-arrest''
+\Else
+    \State label $\gets$ ``Normal''
+\EndIf
+\State \Return label, $p$, $\theta_{\mathrm{runtime}}$
+\end{algorithmic}
+\end{algorithm}
+
+\section{Model Training Implementation}\label{sec:training_implementation}
+
+The offline training program in \path{train/train.py} downloads the NSRDB and SDDB recordings when the local data directories are absent or empty. It uses annotated beat locations to form five-minute windows. For SDDB, the windows end at offsets of 60 through 1740 seconds before the annotated VF onset, in 120-second increments. Normal NSRDB windows have end times from 7200 through 8880 seconds after the start of the record, also in 120-second increments. The recording identifier is retained as the group for cross-validation.
+
+The script filters RR intervals to the open range from 0.3 to 2.0 seconds and skips a window unless at least 150 intervals remain. It then applies the median-relative filter and calculates the seven features. Training and runtime share these interval rules and feature formulas, but their different initial count gates mean their accepted samples are not guaranteed to be identical.
+
+The model is a 300-tree Random Forest with balanced class weights and a fixed random seed of zero. It uses five-fold \code{GroupKFold} cross-validation, grouping by source record, and obtains out-of-fold probabilities. It selects a threshold by maximizing Youden's $J$ statistic, then fits the estimator on all constructed windows. The serialized artifact contains the fitted estimator, selected threshold, and ordered feature names. Training, data downloads, cross-validation, and artifact generation are not performed as part of the Flask request path.
+
+The source-record selection, event-relative windows, feature filtering, grouped folds, estimator configuration, and threshold selection are all relevant to reproducing the training result. The repository does not bind the serialized model to a complete run manifest containing the data release, code revision, dependency versions, fold assignments, and model checksum. In addition, the threshold reported for the Random Forest in \path{report/model_comparison.csv} differs from the threshold in the deployed artifact, as discussed in Section~\ref{sec:runtime_score_convention}. These are reproducibility and release-governance limitations; they should be resolved before interpreting the deployed endpoint as a validated clinical model.

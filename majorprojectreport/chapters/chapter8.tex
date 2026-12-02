@@ -1,0 +1,159 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 8
+% RESULTS AND DISCUSSION
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{RESULTS AND DISCUSSION}\label{chap:results_and_discussion}
+
+\onehalfspacing
+
+\section{Dataset Summary}\label{sec:dataset_results}
+
+The supplied feature dataset contains 570 five-minute windows: 270 normal windows from 18 NSRDB records and 300 pre-arrest windows from 20 SDDB records. Figure~\ref{fig:class_distribution} shows the window and record counts. The units of analysis are windows nested within records; the counts must not be interpreted as 570 independent patients.
+
+The window-level class prevalence is $300/570\approx0.526$ for the pre-arrest label. The labels also align with database source in this dataset: normal windows are drawn from NSRDB and pre-arrest windows from SDDB. Consequently, class and database are not independently varied, and database-specific acquisition or population differences could contribute to apparent class separation. Record-grouped cross-validation helps prevent windows from the same record appearing in both training and validation folds, but it does not separate class effects from database effects or establish performance on a new source population. The within-record correlation has not been estimated here, so no numerical effective sample size or confidence interval is inferred from the 570 windows.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{../report/01_class_distribution.png}
+\caption{Number of feature windows and source records in each class}
+\label{fig:class_distribution}
+\end{figure}
+
+Figure~\ref{fig:ecg_waveforms} gives representative source waveforms. The pre-arrest example is a five-minute window preceding VF onset in an SDDB record; it is not an image processed by the deployed digitizer.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth,height=0.60\textheight,keepaspectratio]{../report/02_ecg_waveforms.png}
+\caption{Example normal rhythm, pre-arrest segment, and signal around VF onset}
+\label{fig:ecg_waveforms}
+\end{figure}
+
+\section{Model Comparison}\label{sec:model_comparison}
+
+Table~\ref{tab:model_comparison} transcribes the supplied \path{report/model_comparison.csv}. The RBF support-vector machine has the highest listed AUROC (0.942), while logistic regression has the highest listed AUPRC (0.939). The Random Forest scores AUROC 0.887, accuracy 0.844, sensitivity 0.853, and specificity 0.833. These are retrospective evaluation results and do not establish clinical performance.
+
+The evaluation table contains both ranking metrics and threshold-dependent metrics. AUROC describes how often a randomly selected positive instance is ranked above a negative instance across thresholds; accuracy, sensitivity, specificity, and F1 summarize classifications at a chosen operating point. AUPRC focuses on precision among predicted positives and recall among actual positives, with its baseline dependent on class prevalence \cite{saito2015precisionrecall}. Since the window classes are not exactly balanced and the labels are selected from particular source databases, metric values should be interpreted alongside class counts, threshold selection, and record-level validation rather than in isolation.
+
+The comparison notebook generates out-of-fold probabilities for all five models using five-fold \code{GroupKFold} with source-record identifiers as groups. It chooses each model's threshold by maximizing Youden's $J$ on those out-of-fold probabilities, then calculates the table metrics from the same predictions. This provides a record-grouped comparison, but threshold selection and metric reporting use the same out-of-fold results; the table is not an untouched final test-set evaluation. The highest AUPRC for logistic regression indicates the strongest reported precision--recall ranking in this comparison, not that it is universally a stricter or clinically preferable metric.
+
+\begin{table}[htbp]
+\centering
+\caption{Model Metrics in the Supplied Comparison CSV}
+\label{tab:model_comparison}
+\small
+\begin{tabularx}{\textwidth}{lrrrrrr}
+\toprule
+\textbf{Model} & \textbf{AUROC} & \textbf{AUPRC} & \textbf{Accuracy} & \textbf{Sensitivity} & \textbf{Specificity} & \textbf{F1} \\
+\midrule
+Logistic Regression & 0.929 & 0.939 & 0.867 & 0.843 & 0.893 & 0.869 \\
+SVM (RBF) & 0.942 & 0.928 & 0.912 & 0.927 & 0.896 & 0.917 \\
+Random Forest & 0.887 & 0.863 & 0.844 & 0.853 & 0.833 & 0.852 \\
+Extra Trees & 0.905 & 0.884 & 0.861 & 0.860 & 0.863 & 0.867 \\
+Gradient Boosting & 0.870 & 0.850 & 0.833 & 0.910 & 0.748 & 0.852 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.62\textheight,keepaspectratio]{../report/05_roc_pr_all_models.png}
+\caption{ROC and precision--recall curves for the compared classifiers}
+\label{fig:roc_pr}
+\end{figure}
+
+The confusion matrix in Figure~\ref{fig:confusion_matrix} is for the RBF SVM, not the deployed Random Forest. Its counts are 242 normal windows correctly classified, 28 normal windows classified as pre-arrest, 22 pre-arrest windows classified as normal, and 278 pre-arrest windows correctly classified. The matrix corresponds to the SVM results in the comparison CSV.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.60\textheight,keepaspectratio]{../report/06_confusion_matrix.png}
+\caption{SVM confusion matrix and normalization by true class}
+\label{fig:confusion_matrix}
+\end{figure}
+
+\section{Threshold, Calibration, and Feature Results}\label{sec:threshold_results}
+
+Figure~\ref{fig:threshold_curves} shows the trade-off among sensitivity, specificity, and F1 score across thresholds for the comparison evaluation. A single operating point represents a design choice: lowering a threshold tends to increase sensitivity while reducing specificity. It should be selected with a defined intended use and evaluated on data not used to tune it.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{../report/07_threshold_curves.png}
+\caption{Sensitivity, specificity, and F1 against the decision threshold}
+\label{fig:threshold_curves}
+\end{figure}
+
+The feature distributions and correlations are shown in Figures~\ref{fig:feature_distributions} and \ref{fig:feature_correlation}. The supplied distributions show differences between the two labels, alongside substantial overlap and outliers. Several features are strongly correlated; for example, SDNN and SD2 are highly correlated in the displayed matrix, and RMSSD and SD1 are nearly collinear because SD1 is derived from successive differences. This dependence is relevant when interpreting individual feature contributions.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.57\textheight,keepaspectratio]{../report/03_feature_distributions.png}
+\caption{Distributions of the seven HRV features by class}
+\label{fig:feature_distributions}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{../report/04_feature_correlation.png}
+\caption{Pairwise correlations among the seven model features}
+\label{fig:feature_correlation}
+\end{figure}
+
+The probability histograms and calibration curve in Figure~\ref{fig:risk_calibration} indicate separation of many normal and pre-arrest windows, but also overlap. The calibration plot is based on a small number of bins and is not sufficient to establish reliable probability calibration. The plotted threshold and model-comparison threshold should be read in the context of their source artifacts.
+
+Calibration concerns the agreement between predicted probabilities and observed outcome frequencies, not merely the ordering of cases. A coarse calibration curve can conceal systematic over- or under-estimation, particularly when the evaluation sample is limited. Proper external validation should report calibration alongside discrimination and assess whether any recalibration is justified for the intended population \cite{vancalster2019calibration}. The supplied plot is exploratory and does not support a clinical interpretation of an individual response as an absolute probability of arrest.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=0.60\textheight,keepaspectratio]{../report/08_risk_distribution_calibration.png}
+\caption{Predicted-risk distributions by class and calibration curve}
+\label{fig:risk_calibration}
+\end{figure}
+
+\section{Record-Level and Temporal Analyses}\label{sec:record_temporal}
+
+Figure~\ref{fig:record_accuracy} shows window-level accuracy varying across source records. This variation reinforces the need for group-level evaluation and external testing; an aggregate score alone hides this heterogeneity.
+
+Record-level variation also cautions against reading each window as an independent test case. Multiple windows originate in the same record, and a small set of records can produce unstable estimates of performance on new subjects. The grouped evaluation design reduces one source of leakage, but it does not demonstrate transportability across institutions, devices, demographics, or acquisition protocols \cite{roberts2017crossvalidation}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth,height=0.62\textheight,keepaspectratio]{../report/09_per_record_accuracy.png}
+\caption{Fraction of windows classified correctly for each source record}
+\label{fig:record_accuracy}
+\end{figure}
+
+Figure~\ref{fig:risk_time} plots average out-of-fold risk by time before VF onset for the RBF SVM, the comparison notebook's highest-AUROC model. Its dashed line is the SVM comparison threshold of 0.421, not the deployed Random Forest runtime threshold. Mean risk remains elevated across much of the plotted period and declines closer to onset in the final bins. The error bars are wide, so the curve does not establish a stable early-warning horizon or individual-level lead time. It is an exploratory summary of retrospective windows, not a result from the live image endpoint.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\textwidth]{../report/10_risk_vs_time_to_arrest.png}
+\caption{Average predicted risk against time before VF onset}
+\label{fig:risk_time}
+\end{figure}
+
+\section{Deployed Artifact and Interpretation Limits}\label{sec:deployed_results}
+
+The deployed artifact is a Random Forest pipeline. Its serialized threshold is 0.421. The \path{model_comparison.csv} lists a Random Forest threshold of 0.490, while 0.421 appears as the RBF SVM threshold in that file. The root project documentation reports a training threshold of 0.421 for the deployed model. In addition, the Flask runtime computes $1-p_{raw}$ and applies a complemented threshold of 0.579. This means the model artifact, comparison output, and runtime convention are not fully aligned. The supplied figures therefore describe evaluation artifacts and should not be assumed to reproduce the deployed endpoint's exact predictions.
+
+The training script defines class 1 as pre-arrest. For an artifact produced by that script, the runtime decision
+\[
+1-p_{\mathrm{raw}}\geq0.579
+\]
+is equivalent to $p_{\mathrm{raw}}\leq0.421$. This is the reverse of the expected positive-class threshold direction $p_{\mathrm{raw}}\geq0.421$. The mismatch is a code-and-artifact interpretation issue, not a threshold that can be resolved by comparing the reported metrics alone; it must be corrected and re-evaluated before linking the comparison results to live API labels.
+
+The Random Forest feature-importance plot (Figure~\ref{fig:feature_importance}) ranks the SD1/SD2 ratio highest in this fitted model, followed by mean RR and RMSSD. Feature importance is specific to the fitted estimator and correlated features can share or distort importance; it does not establish causal physiology.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.90\textwidth]{../report/11_feature_importance.png}
+\caption{Feature importance for the Random Forest model}
+\label{fig:feature_importance}
+\end{figure}
+
+\section{Discussion and Scope}\label{sec:results_discussion}
+
+The supplied metrics demonstrate that the extracted HRV features contain retrospective signal for separating the dataset's labels under the reported evaluation. They do not demonstrate that a plot image can be digitized robustly under clinical conditions, that the model generalizes across hospitals or patients, or that its risk scores support a clinical action. Data are nested by record, the positive class consists of windows before VF in selected SDDB records, and the image digitizer is not used to generate the training feature CSV. These results therefore characterize the feature-model experiment, not an end-to-end validation of screenshot-to-decision accuracy.
+
+The experiment also has a modality boundary: training and comparison use features derived from numerical database recordings, whereas the deployed image endpoint begins with a rendered plot and estimates samples in pixel coordinates. Accuracy on the numerical feature dataset consequently cannot quantify errors introduced by image segmentation, unknown plot calibration, or user-entered duration. A complete evaluation would need paired digital signals and rendered plots, a prespecified reconstruction-error analysis, and model assessment on features produced by the actual image route.
+
+The score and threshold inconsistency should be addressed before performance claims are linked to the running application. A reproducible evaluation should use the deployed artifact, verify class orientation explicitly, preserve source-record grouping, and report external validation and calibration separately.

@@ -1,0 +1,76 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 2
+% LITERATURE SURVEY
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{LITERATURE SURVEY}\label{chap:literature_survey}
+
+\onehalfspacing
+
+\section{ECG Processing and Beat Detection}\label{sec:lit_ecg_processing}
+
+An ECG is a time-varying recording of cardiac electrical activity. The P wave, QRS complex, and T wave represent different phases of a cardiac cycle; for interval-based analysis, detected R-peaks provide fiducial points from which successive RR intervals can be calculated. R-peak detection is sensitive to signal quality, so noise handling and peak validation are important inputs to subsequent HRV calculations.
+
+ECG recordings may contain baseline wander associated with respiration or movement, power-line interference, muscle activity, electrode motion, and acquisition artifacts. These disturbances can change waveform shape or create spurious peaks. Pan and Tompkins described a real-time QRS detector that combines filtering, slope enhancement, nonlinear transformation, moving-window integration, and adaptive decision thresholds \cite{pan1985real}. Its staged design illustrates why beat detection is more than selecting the largest sample in a raw signal.
+
+Other approaches have also been evaluated across multiple ECG databases; for example, Elgendi proposed an optimized knowledge-based detector using event-related moving averages \cite{elgendi2013fastqrs}. Such methods provide literature context and are not separate detectors implemented by this project.
+
+Contemporary software libraries provide reusable ECG cleaning and peak-detection routines. NeuroKit2 is an open-source toolbox for neurophysiological signal processing \cite{makowski2021neurokit2}. The present application delegates cleaning and R-peak detection to NeuroKit2 rather than implementing Pan--Tompkins or another detector as a separate project module. The report therefore describes the library calls and their configured defaults; it does not attribute every filter or adaptive-threshold step from the literature algorithm to the deployed pipeline.
+
+\section{Heart-Rate Variability}\label{sec:lit_hrv}
+
+The ESC/NASPE Task Force set out standards for HRV measurement and interpretation \cite{camm1996heart}. Time-domain measures summarize the level and variation of normal-to-normal intervals. Mean RR describes the average interval; SDNN describes overall dispersion in the analyzed window; RMSSD and pNN50 summarize differences between successive intervals. Poincaré measures describe the distribution of successive interval pairs. These measures are related rather than independent, and their values can be affected by recording length, ectopic beats, medication, age, and other factors \cite{shaffer2017overview, acharya2006heart}. The seven-feature definitions and the precise filtering rules used by this project are given in Chapters~\ref{chap:introduction} and~\ref{chap:methodology}.
+
+More complex measures, including multiscale entropy, have also been studied for biological time series and heartbeat dynamics \cite{costa2005multiscale}. They are not among the seven features used by the current model.
+
+HRV has been examined in studies of cardiovascular outcomes, including sudden-death risk, but population-level associations do not make a short-window HRV measure a stand-alone diagnostic test for an individual \cite{algra1993heart, bigger1992frequency}. Frequency-domain measures are also used in HRV research, although their physiological interpretation requires care. In particular, the LF/HF ratio should not be treated as a direct measure of sympathovagal balance \cite{billman2013lf}. The deployed project model does not use frequency-domain measures; it uses seven time-domain and Poincaré-derived features.
+
+\section{Digitizing ECG Images}\label{sec:lit_digitization}
+
+Digitizing a plotted ECG is an inverse problem: a two-dimensional image must be converted into a one-dimensional sequence, and physical time or voltage can only be recovered when the plot scale is known. A complete digitization workflow may need geometric correction, trace segmentation, grid handling, and calibration. ECGScan is an example of a computerized approach for scanned ECG analysis \cite{badilini2005ecg}; later work has discussed the feasibility and clinical relevance of digitizing ECGs \cite{ravelli2021ecg}. When a standard paper grid and its scale are known, calibration can relate pixel distances to physical time and voltage. Without that information, extracted coordinates remain in image units.
+
+Recent deep-learning research has formulated noisy paper-ECG extraction as a segmentation problem \cite{li2020ecgdigitization}. Its setting and method differ from the lightweight color-threshold heuristic used in this application; it is cited as related research, not as evidence that the present digitizer has comparable performance.
+
+The project uses a deliberately lightweight heuristic: estimate the background color from image corners, threshold pixels by color distance, take a vertical midpoint for each image column, interpolate missing columns, and center the trace. This can produce a convenient signal representation for a software demonstration, but a foreground mask cannot reliably distinguish the ECG trace from every axis, gridline, label, or overlapping mark. The output has arbitrary pixel-derived amplitude and depends on a user-supplied duration for its time scale. It is therefore not equivalent to a calibrated or clinically validated digitizer. The implementation details and supported-input constraints are described in Chapter~\ref{chap:methodology}.
+
+\section{Machine Learning for Cardiovascular Prediction}\label{sec:lit_ml_risk}
+
+Structured physiological features can be evaluated using different classifier families. Logistic regression estimates a positive-class probability with a sigmoid applied to a linear score:
+\begin{equation}
+    P(y=1\mid\mathbf{x}) =
+    \frac{1}{1+\exp\left(-(\mathbf{w}^{\mathsf T}\mathbf{x}+b)\right)}.
+\end{equation}
+This provides a relatively simple decision function, while its predictive boundary is linear in the supplied features unless transformations or interactions are added.
+
+Support-vector machines select a decision boundary by maximizing the margin between classes. A radial-basis-function (RBF) kernel allows a nonlinear boundary and is defined as
+\begin{equation}
+    K(\mathbf{x}_i,\mathbf{x}_j) =
+    \exp\left(-\gamma\lVert\mathbf{x}_i-\mathbf{x}_j\rVert^2\right),
+\end{equation}
+where \(\gamma\) controls the kernel's scale \cite{cortes1995svm}. Tree ensembles combine decision trees in different ways. A Random Forest aggregates trees grown with randomized samples and feature selection \cite{breiman2001randomforest}; Extra Trees introduce additional randomization in split selection \cite{geurts2006extratrees}; and gradient boosting adds weak learners sequentially to reduce a loss function \cite{friedman2001gradientboosting}. Scikit-learn provides implementations of these estimator families \cite{pedregosa2011scikit}.
+
+The supplied comparison evaluates logistic regression, an RBF SVM, Random Forest, Extra Trees, and Gradient Boosting. The deployed artifact is a Random Forest; it is not the top-performing model on every reported comparison metric. The reported results and their validation limitations are discussed in Chapter~\ref{chap:results_and_discussion}. Studies have also investigated machine learning with ECG data for acute cardiac outcomes \cite{alzaiti2023machine}. Those studies have specific cohorts, input modalities, endpoints, and validation designs; their results cannot be transferred directly to this prototype.
+
+Prediction-model reporting recommendations emphasize clear definition of the target, data handling, evaluation design, and limitations \cite{moons2015transparent}. Responsible health machine learning additionally requires attention to potential harms and deployment context \cite{wiens2019do}. In this project, the supplied metrics are retrospective model-comparison results, not estimates of clinical utility.
+
+\section{Dataset Access and Grouped Evaluation}\label{sec:lit_dataset}
+
+PhysioNet provides access to research physiological data and tools \cite{goldberger2000physiobank}. The model-training script references the MIT-BIH Normal Sinus Rhythm Database and the Sudden Cardiac Death Holter Database. Multiple windows are extracted from each record, so windows from the same source record are correlated. Grouping by record during cross-validation is therefore important to reduce train/test overlap at the window level. Grouped evaluation still does not replace external or prospective validation.
+
+The supplied feature set contains repeated five-minute windows from the same source records. Windows from one record can share subject physiology, acquisition conditions, and recording-specific artifacts; consequently, treating every window as independent can overstate how much evidence is available. If windows from one record appear in both training and validation folds, the validation result may partly reflect recognition of record-specific characteristics rather than generalization to an unseen record.
+
+Cross-validation guidance for structured data recommends preserving relevant dependence structures between observations and folds \cite{roberts2017crossvalidation}. The training workflow uses five-fold GroupKFold with source-record identifiers as groups, so each record is assigned to one fold at a time. This reduces direct train/test overlap between windows from the same record. It does not remove all sources of bias, increase the number of independent records, or substitute for external testing on other populations and acquisition settings.
+
+\section{Evaluation and Prediction-Model Reporting}\label{sec:lit_model_evaluation}
+
+Classification metrics answer different questions. AUROC summarizes ranking over a range of thresholds, while sensitivity and specificity describe a selected operating point. Precision--recall analysis makes the fraction of correct positive predictions visible and is especially useful when the positive-class prevalence differs from a balanced setting \cite{saito2015precisionrecall}. Consequently, the comparison should not be reduced to a single accuracy value or an AUROC ranking.
+
+For a binary classification, a confusion matrix records true-positive, false-positive, true-negative, and false-negative counts. Sensitivity measures the fraction of positives detected, while specificity measures the fraction of negatives correctly rejected. These quantities change with the decision threshold, so selecting a threshold expresses a trade-off rather than establishing a universal optimum. The appropriate operating point depends on the intended use and the costs of different errors; this prototype does not establish a clinical operating policy.
+
+Discrimination and calibration are also distinct. A model can rank cases well while its reported probabilities do not correspond to observed outcome frequencies. Calibration therefore needs its own assessment, preferably using adequately sized validation data and more than a coarse visual curve \cite{vancalster2019calibration}. The supplied calibration figure is exploratory and is not sufficient to establish accurate individual probabilities. Clear reporting of the target, participants, data handling, and evaluation design is necessary for interpreting either type of result \cite{moons2015transparent}. Responsible health machine learning additionally requires attention to potential harms and deployment context \cite{wiens2019do}. These principles inform the cautious treatment of the evaluation figures in Chapter~\ref{chap:results_and_discussion}.
+
+\section{Research Gap and Project Position}\label{sec:lit_gaps}
+
+This project addresses a narrow engineering gap: connecting an image-based ECG workflow to a compact interval-feature classifier and a web API. Its contribution is an integrated software prototype rather than a new clinical method or a new physiological discovery. The image pathway and model evaluation are not yet a single validated experiment: the reported feature-model metrics use numerical database recordings, whereas the deployed image endpoint adds an unvalidated digitization step.
+
+The known limitations include the absence of physical calibration in the image digitizer, reliance on a limited retrospective dataset, lack of external validation, dependence between windows from the same records, and an inconsistency between evaluation outputs and the deployed probability threshold and orientation. Grouped cross-validation addresses record overlap within the training evaluation, but it cannot establish transportability to independent populations. These boundaries guide the interpretation of results in Chapter~\ref{chap:results_and_discussion} and the future work in Chapter~\ref{chap:conclusions_and_future_scope}.

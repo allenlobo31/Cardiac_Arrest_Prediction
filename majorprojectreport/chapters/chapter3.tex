@@ -1,0 +1,81 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 3
+% REQUIREMENTS
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{REQUIREMENTS}\label{chap:requirements}
+
+\onehalfspacing
+
+This chapter defines the hardware, software, functional, and non-functional requirements for the deployed prototype. It distinguishes behavior present in the current code from recommended properties that have not been fully implemented or measured. Requirements describe software boundaries; they do not establish clinical validity or suitability for patient care.
+
+\section{Hardware Requirements}\label{sec:hw_requirements}
+
+The prototype runs locally on a general-purpose computer with a supported Python environment and a modern browser. The image workflow accepts an existing plot, so ECG electrodes, an analog-to-digital converter, and other acquisition hardware are not required to operate the application.
+
+\begin{itemize}
+    \item \textbf{Processor:} Image decoding, NumPy operations, signal processing, and Random Forest inference run on the CPU. The current application does not require a GPU.
+    \item \textbf{Memory:} Memory use depends on the dimensions and encoding of the uploaded image. For example, a 20,000 by 2,000 pixel, three-channel 8-bit RGB image occupies about 120 MB for the decoded pixel array alone; intermediate arrays increase peak use. The width limit does not define a maximum image height, and no formal minimum-memory benchmark has been performed.
+    \item \textbf{Storage:} The application loads a serialized model and its software dependencies. No database or patient-history store is part of the documented prediction flow. The project has not established a formal minimum disk-space requirement.
+    \item \textbf{Acquisition equipment:} The application processes supplied images or numerical inputs and does not directly acquire ECG signals from a patient.
+\end{itemize}
+
+\section{Software Requirements}\label{sec:sw_requirements}
+
+\begin{table}[htbp]
+\centering
+\caption{Current Software Components and Responsibilities}
+\label{tab:software_requirements}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{4.8cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Layer} & \textbf{Technology} & \textbf{Role in the current system} \\
+\midrule
+Frontend & Next.js, React, TypeScript & Presents the upload workflow and forwards prediction requests through the frontend API route. \\
+API service & Flask & Provides model readiness and prediction endpoints. \\
+Image processing & Pillow, NumPy & Decodes the uploaded plot and transforms it into a one-dimensional trace. \\
+Signal processing & NeuroKit2 & Cleans numerical ECG input and detects R-peaks. \\
+Feature processing & NumPy, Pandas & Computes the seven HRV features expected by the model. \\
+Inference & scikit-learn, Joblib & Loads the serialized pipeline and produces model probabilities. \\
+Plots & Matplotlib & Creates the image-prediction plot showing the cleaned signal and detected peaks. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The Python backend brings image handling, signal processing, feature extraction, and inference into a common runtime. The frontend and backend remain separate components, communicating through HTTP. The listed stack reflects the current repository; it is not a claim that the software has been benchmarked for production scale.
+
+\section{Functional Requirements}\label{sec:functional_requirements}
+
+\begin{enumerate}[label=\textbf{FR-\arabic*.},leftmargin=*]
+    \item \textbf{Artifact loading and readiness:} The service shall load \code{train/arrest_model.joblib} during startup and report readiness through \code{/health}. Loading once at startup avoids deserializing the model for every prediction request.
+    \item \textbf{Image and duration input:} The image endpoint shall accept an image in the \code{ecg_image} multipart field and a numeric \code{duration_seconds} value. Duration is needed to derive the time scale from the image width; the application cannot infer it from uncalibrated pixels.
+    \item \textbf{Trace extraction:} The image-processing function shall create one signal sample per image column using background estimation, foreground thresholding, column aggregation, and interpolation of missing columns. These are the current heuristic's operations, not a guarantee of accurate signal reconstruction for arbitrary images.
+    \item \textbf{Duration and sampling-rate validation:} The image endpoint shall limit duration to 5--3600 seconds and the derived sampling rate to 50--2000 Hz. These are implementation bounds for accepted requests; they are not derived guarantees of adequate sampling, nor universal clinical limits.
+    \item \textbf{Signal cleaning and peak detection:} Numerical signal input shall be passed to NeuroKit2 for cleaning and R-peak detection. The application uses the library functions and current defaults; it does not independently implement or verify a particular filter or detector.
+    \item \textbf{Beat gate and feature schema:} Feature extraction shall enforce the 150-detected-beat minimum and produce the ordered feature row \code{mean_rr}, \code{sdnn}, \code{rmssd}, \code{pnn50}, \code{sd1}, \code{sd2}, and \code{sd1_sd2}. The gate is an implementation rule, not proof that the retained intervals are clinically valid.
+    \item \textbf{JSON input validation:} The JSON endpoint shall accept exactly one of \code{r_peaks} or \code{ecg_signal}, together with a valid \code{sampling_rate}. Mutual exclusion prevents ambiguity about whether peak detection should be performed by the service.
+    \item \textbf{Prediction response:} A successful prediction shall return a label, probability-like score, and threshold; image predictions shall additionally return detected beat count, sampling rate, and a plot of the cleaned signal with detected peaks. The plot is a review aid and does not certify signal quality or prediction correctness.
+\end{enumerate}
+
+\section{Non-Functional Requirements}\label{sec:non_functional_requirements}
+
+\begin{enumerate}[label=\textbf{NFR-\arabic*.},leftmargin=*]
+    \item \textbf{Transparency and responsible use:} The product and report shall identify the system as a research prototype, not a diagnostic tool. This is reflected in the current documentation; model outputs must not be used as emergency or clinical decisions \cite{wiens2019do}.
+    \item \textbf{Actionable input feedback:} Invalid files, durations, rates, and insufficient beats should produce useful error responses where handled by the API. This requirement applies to the implemented validation branches and does not imply that every unexpected failure has a client-safe explanation.
+    \item \textbf{Maintainability:} Image digitization, HRV calculation, model inference, and web presentation should remain separate components. The current repository organizes these responsibilities across separate modules and frontend/backend layers.
+    \item \textbf{Reproducibility:} The model, feature order, threshold, training data, and evaluation methodology should be recorded together. The current artifacts do not fully meet this goal; the threshold and score-orientation discrepancy is documented in Chapter~\ref{chap:results_and_discussion}. Transparent reporting of prediction-model development also requires a clear target and evaluation design \cite{moons2015transparent}.
+    \item \textbf{Data separation:} Windows from the same source record should remain together when evaluating performance on unseen records. The training workflow groups folds by record, but independent external validation is not supplied \cite{roberts2017crossvalidation}.
+    \item \textbf{Score interpretation and calibration:} The positive-class orientation must be verified, and a probability-like output must not be described as calibrated risk unless calibration has been assessed on suitable validation data \cite{vancalster2019calibration}. The current threshold and score convention require reconciliation before stronger interpretation.
+    \item \textbf{Evidence traceability:} Claims about implementation, test execution, and model performance should be linked to source code, run outputs, or evaluation artifacts. This report distinguishes code inspection from tests that have not been run.
+\end{enumerate}
+
+These requirements are engineering goals for a responsible research workflow, not claims that the prototype satisfies every goal. A successful API response demonstrates only that the software produced an output; it does not establish signal validity, model generalization, calibration, or clinical utility.
+
+\section{Operational Constraints}\label{sec:performance_requirements}
+
+\begin{enumerate}
+    \item \textbf{Request size:} The Flask service limits request bodies to 16 MB. This bounds the uploaded request size but does not, by itself, set the decoded image's memory footprint.
+    \item \textbf{Image dimensions and foreground coverage:} The digitizer limits image width to 20,000 pixels, requires both dimensions to be at least 20 pixels, and rejects images when fewer than half of the columns contain foreground pixels. The foreground-coverage check reduces the chance of producing a trace dominated by interpolation from sparse detections; it does not establish that the remaining foreground pixels are ECG data.
+    \item \textbf{User-dependent time scale:} The image endpoint computes effective sampling rate as \(f_s=W/T\), where \(W\) is the extracted width and \(T\) is the user-supplied duration in seconds. If the entered duration is half the true duration, the inferred sampling rate doubles and each RR interval calculated from the same peak-index difference is halved. The configured bounds can reject some extreme errors but cannot identify a plausible yet incorrect duration.
+    \item \textbf{Minimum beat count:} The 150-beat gate excludes short strips from inference. The training workflow constructs five-minute windows, and HRV standards discuss standardized short-term recordings of that duration \cite{camm1996heart}; however, the application's 150-beat threshold is an implementation rule, not a universal minimum or a guarantee of statistical stability.
+    \item \textbf{Performance evidence:} The repository provides no formal benchmark for latency, peak memory, or concurrent-user capacity. The application is an educational and research prototype and has not been validated for high-throughput deployment.
+\end{enumerate}

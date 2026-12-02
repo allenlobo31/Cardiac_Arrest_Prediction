@@ -1,0 +1,27 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% ABSTRACT
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter*{\centering ABSTRACT}
+
+\addcontentsline{toc}{chapter}{ABSTRACT}
+
+\thispagestyle{plain}
+
+\onehalfspacing
+
+\setlength{\parindent}{0pt}
+
+This project presents an educational software prototype for estimating pre-arrest risk from electrocardiogram (ECG) recordings. Its deployed workflow accepts either an ECG plot image with a stated duration or structured ECG/R-peak data. For image input, a computer-vision heuristic estimates the background from image corners, identifies pixels that differ from that background, and derives one waveform value per image column. The image width and supplied duration determine the effective sampling rate; the extracted signal has no calibrated voltage scale.
+
+The signal-processing stage uses NeuroKit2 to clean the ECG and detect R-peaks. The application requires at least 150 detected beats. It calculates seven interval-based heart-rate-variability (HRV) features: mean RR interval, SDNN, RMSSD, pNN50, SD1, SD2, and the SD1/SD2 ratio. A saved scikit-learn pipeline, stored in \path{train/arrest_model.joblib}, returns a risk score and a Normal or Pre-arrest label. The Flask service exposes image and JSON prediction endpoints, while a Next.js interface forwards image submissions to the service. Image predictions also include a plot of the cleaned signal and detected peaks.
+
+The supplied evaluation artifacts contain 570 five-minute feature windows from 38 source records: 270 normal windows and 300 pre-arrest windows. Windows from the same record are related, so the training workflow groups records during cross-validation; this does not replace testing on independent populations. The comparison results report an AUROC of 0.942 and accuracy of 0.912 for an RBF support-vector machine; the deployed artifact is a Random Forest pipeline, for which the reported AUROC is 0.887 and accuracy is 0.844. These retrospective results are not evidence of clinical effectiveness. The current image digitizer is sensitive to axes, gridlines, labels, and low contrast; the model has not been prospectively validated; and the runtime probability orientation and threshold differ from the model-comparison CSV. The prototype is not a medical device and must not be used for diagnosis or emergency decisions.
+
+\vspace{0.8cm}
+
+\noindent
+\textbf{Keywords:}
+Electrocardiogram (ECG), Heart Rate Variability (HRV), Pre-arrest Risk, Machine Learning, Signal Processing, Image Digitization, Random Forest, Flask, Next.js.
+
+\clearpage

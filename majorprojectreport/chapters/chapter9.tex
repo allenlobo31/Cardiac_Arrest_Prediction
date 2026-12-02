@@ -1,0 +1,64 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 9
+% CONCLUSIONS AND FUTURE SCOPE
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\chapter{CONCLUSIONS AND FUTURE SCOPE}\label{chap:conclusions_and_future_scope}
+\chaptermark{CONCLUSIONS}
+
+\onehalfspacing
+
+The project demonstrates a software pipeline for converting ECG plot images or numerical inputs into interval-based HRV features and a machine-learning classification. Successful implementation of this pipeline is distinct from evidence that its outputs represent physiological risk or provide clinically useful predictions. The supplied data and evaluation artifacts support a retrospective, database-specific feature-model experiment; external clinical validity and the accuracy of the full image-to-prediction pathway remain unestablished \cite{moons2015transparent, wiens2019do}.
+
+\section{Conclusions}\label{sec:conclusions}
+
+The current application combines a heuristic image digitizer, NeuroKit2 signal cleaning and R-peak detection, a minimum beat-count check, seven RR-derived features, a serialized Random Forest artifact, and Flask API endpoints consumed by a Next.js web application. It also accepts numerical waveform or peak-index inputs through its JSON interface. The work provides an integrated prototype and makes several important limitations inspectable, including the uncalibrated image reconstruction, the distinction between record-level and window-level data, and the threshold-direction inconsistency.
+
+The supplied retrospective comparison reports an AUROC of 0.942 for an RBF support-vector machine and 0.887 for the Random Forest. The deployed artifact is the Random Forest. These metrics come from grouped out-of-fold predictions on the supplied numerical PhysioNet feature data; they do not establish clinical effectiveness, prospective event prediction, or performance of the complete image-to-prediction path.
+
+A material limitation is the discrepancy between the artifact threshold, comparison output, and runtime score convention. The artifact stores 0.421; the comparison CSV lists 0.490 for the Random Forest and 0.421 for the RBF SVM; the Flask service complements the class-1 probability and uses a runtime threshold of 0.579. Since the training script defines class 1 as pre-arrest, this transformation reverses the intended threshold direction for an artifact produced by that trainer. Consequently, the evaluation plots cannot be treated as an unqualified representation of the current API decisions. The endpoint should be considered a research and educational prototype, not a validated clinical decision-support tool.
+
+\section{Limitations}\label{sec:limitations_summary}
+
+\begin{itemize}
+    \item \textbf{Heuristic digitization and absent calibration:} The image digitizer operates in pixel coordinates and estimates a foreground trace using corner background samples and a color-distance threshold. It can mistake gridlines, axes, labels, or other contrasting marks for the ECG. It does not recover voltage scale or calibrate time from ECG grid spacing; the effective sampling rate depends on user-supplied duration. The resulting signal cannot support calibrated morphology measurements such as ST-segment amplitude.
+    \item \textbf{Duration sensitivity:} The image route computes $f_s=W/T$, where $W$ is the digitized width and $T$ is the user-entered duration. An incorrect duration scales inferred RR intervals and changes scale-dependent HRV features. The 50--2000 Hz check rejects rates outside configured bounds but cannot identify every plausible yet incorrect duration.
+    \item \textbf{Retrospective and nested dataset:} The feature dataset contains 570 five-minute windows from 38 source records: 270 normal windows from 18 NSRDB records and 300 pre-arrest windows from 20 SDDB records. Multiple windows from one record are correlated. Moreover, normal and pre-arrest windows come from different databases, so class labels and data source are not independently varied. Grouped cross-validation reduces leakage between records but does not establish generalization to independent populations, equipment, or institutions \cite{roberts2017crossvalidation}.
+    \item \textbf{Threshold and artifact alignment:} The model-comparison thresholds do not match the deployed Random Forest threshold, and the runtime complements the probability despite class 1 representing pre-arrest in the trainer. Reported benchmark operating points therefore cannot be assumed to reproduce the current API's decision boundary.
+    \item \textbf{Label and clinical scope:} The classifier estimates a dataset-defined pre-arrest label for windows before annotated VF in selected Holter records. It does not diagnose acute myocardial infarction, coronary occlusion, or cardiac arrest, and it is not a substitute for clinical assessment.
+    \item \textbf{Verification evidence:} The repository snapshot does not contain a formal automated regression suite or end-to-end execution report. Source-code checks describe implemented branches but do not prove that all boundary conditions have been exercised in a deployed environment.
+\end{itemize}
+
+\section{Future Scope}\label{sec:future_scope}
+
+Future work should first resolve the score convention and artifact provenance, then evaluate the numerical model and image pathway separately and together. Development should preserve a clear distinction between engineering verification, retrospective model evaluation, and clinical validation.
+
+\subsection{Model and Threshold Reproducibility}
+
+Reconcile class orientation and threshold handling across the training script, serialized artifact, evaluation CSV, API response, and frontend. The runtime should use a documented positive-class definition and the threshold selected for that exact model artifact; probability inversion should not be used as an undocumented substitute for consistent class semantics. Add a focused test that checks the artifact's class order, probability field, threshold, and resulting label at values on both sides of the threshold.
+
+Each release should include a manifest linking the artifact to the dataset release and record list, code revision, dependency versions, feature schema, fold assignments, threshold-selection procedure, and evaluation outputs. Record a cryptographic checksum for the serialized model and include enough information to reproduce its construction. These measures address known configuration and data-dependency risks in machine-learning systems \cite{sculley2015technicaldebt}; they would make discrepancies easier to detect, but would not by themselves establish predictive validity.
+
+\subsection{Improved ECG Plot Digitization}
+
+Evaluate improvements to the current color-distance heuristic, including plot-region detection, grid suppression, deskewing, and trace segmentation. Deep-learning methods have been applied to ECG image digitization \cite{li2020ecgdigitization}, and U-Net is an example of a biomedical image segmentation architecture \cite{ronneberger2015unet}. A trained semantic-segmentation approach could be considered if a sufficiently diverse labeled dataset is available; it should be compared against simpler image-processing baselines rather than assumed to be more reliable.
+
+Where the ECG grid or other calibration marks are present, recover the time and voltage scales and correct geometric distortion before reconstructing the signal. Depending on the image distortion, calibration may require an affine transform or a projective mapping. The current width-over-duration estimate should remain explicitly identified as user-dependent when automatic time calibration is unavailable. Voltage calibration would enable amplitude measurements only after digitization accuracy has been quantified; it would not, on its own, validate any morphological classifier.
+
+Measure image reconstruction against paired numerical signals. Compare aligned waveforms using suitable normalized error measures, and separately report peak-timing error and the resulting change in each HRV feature. This distinguishes trace-reconstruction fidelity from downstream model performance.
+
+\subsection{External and Prospective Validation}
+
+Evaluate the fixed model and threshold on independent records from different acquisition settings and populations. Before evaluation, specify the eligible population, prediction time, outcome window, record-selection rules, and handling of repeated windows. Keep development, threshold selection, and final assessment separated; do not select an operating threshold on the same predictions used to claim final test performance.
+
+Report both window-level and record- or subject-level results. Quantify uncertainty using methods that account for clustering, such as a bootstrap resampling records, and avoid treating correlated windows as independent observations. Assess calibration-in-the-large and calibration slope alongside discrimination, and determine whether recalibration is justified for the intended population \cite{moons2015transparent, vancalster2019calibration, steyerberg2014prediction}. A prospective study should follow only after a stable model, threshold, intended use, and appropriate research and clinical governance have been established.
+
+\subsection{Software Verification and Responsible Use}
+
+Add focused unit and API tests for image validation, beat-count boundaries, feature calculations, probability orientation, and response schemas. Property-based tests can check mathematical invariants over valid synthetic RR sequences, with explicit attention to interval-filter boundaries and the absolute threshold used by pNN50. Flask test-client tests should cover readiness states, malformed requests, and structured error responses, following a defined verification and validation process \cite{ieee1012-2016}. Add a paired image-route integration test to verify that the digitizer and feature extractor produce expected outputs for controlled synthetic signals.
+
+Retain a clear non-diagnostic disclaimer in the interface and documentation. Do not use the prototype for emergency response or clinical decisions without appropriate evidence, institutional oversight, regulatory assessment, and clinical governance. Automated software tests can establish specified implementation behavior; they cannot establish clinical utility or safety.
+
+\subsection{Image-Route Evaluation}
+
+Construct paired evaluation examples from numerical ECG signals and plot images rendered at controlled scales. Vary contrast, gridline density, skew, cropping, annotations, and noise in a documented test set. Process each image through the deployed digitizer and compare the reconstructed trace, detected beat locations, and seven-feature vector against the numerical reference. Report downstream prediction changes separately from reconstruction error. This would help characterize the image workflow's operating conditions and identify cases that should be rejected rather than scored.
