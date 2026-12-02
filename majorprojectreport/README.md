@@ -1,4 +1,4 @@
-# Detection of Heart Attack in Pre-Cardiac Arrest Cases
+# Heart Health Monitoring Using ML
 ### ECG-Based Pre-Arrest Risk Prediction Using Machine Learning
 **Undergraduate Engineering Major Project Report**  
 *Department of Computer Science and Business Systems, Srinivas Institute of Technology (SIT), Mangaluru*  
@@ -24,7 +24,7 @@
 This project documents an end-to-end prototype machine-learning pipeline for electrocardiogram (ECG) waveform plot digitization, heart rate variability (HRV) feature extraction, and pre-cardiac arrest risk prediction. Developed as an undergraduate engineering major project, the prototype explores how computational tools can extract discrete biosignals from uncalibrated 2D waveform plot images and evaluate autonomic decompensation.
 
 ### ⚠️ Medical Scope and Clinical Disclaimer
-* **Medical Distinction:** While the official project title references *"Detection of Heart Attack in Pre-Cardiac Arrest Cases"*, the underlying system evaluates whether an ECG recording exhibits autonomic characteristics of a **pre-cardiac arrest risk state**. It does **not** evaluate morphological ST-segment elevations or detect acute coronary thrombi (Myocardial Infarction). Equating an HRV-based pre-arrest classification with an acute myocardial infarction diagnosis is medically invalid.
+* **Medical Distinction:** Despite its broad title, the underlying system evaluates whether an ECG recording exhibits autonomic characteristics associated with a **pre-cardiac arrest risk state**. It does **not** evaluate morphological ST-segment elevations or detect acute coronary thrombi (myocardial infarction). An HRV-based pre-arrest classification is not a diagnosis of myocardial infarction.
 * **Prototype Status:** The software is strictly an **educational and research engineering prototype**. It has **not** been clinically validated on prospective patient cohorts and is **not** a certified medical device.
 
 ---

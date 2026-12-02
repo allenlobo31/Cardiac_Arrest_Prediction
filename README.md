@@ -1,4 +1,4 @@
-# Pre-Cardiac Arrest Prediction
+# Heart Health Monitoring Using ML
 
 ECG waveform image analysis with a Next.js frontend and Flask model API. This is a research and demonstration system, not a medical device; its output must not be used for diagnosis or emergency decisions.
 
