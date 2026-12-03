@@ -9,13 +9,13 @@
 ## 👥 Student Project Team
 *(Preserved in strict official submission order)*
 
-1. **Allen Lobo** (USN: `4SN23CB002`)
-2. **Dhanush A** (USN: `4SN23CB011`)
-3. **Manish R Shetty** (USN: `4SN23CB017`)
-4. **Vaishak Ratan Shetty** (USN: `4SN23CB051`)
+1. **ALLEN LOBO** (USN: `4SN23CB002`)
+2. **DHANUSH A** (USN: `4SN23CB011`)
+3. **MANISH R SHETTY** (USN: `4SN23CB017`)
+4. **VAISHAK RATAN SHETTY** (USN: `4SN23CB051`)
 
-**Project Guide & HOD:** Dr. Shailesh Shetty S, Professor
-**Principal:** Dr. Shrinivasa Mayya D
+**Project Guide & HOD:** DR. SHAILESH SHETTY S, Professor
+**Principal:** DR. SHRINIVASA MAYYA D
 
 ---
 
