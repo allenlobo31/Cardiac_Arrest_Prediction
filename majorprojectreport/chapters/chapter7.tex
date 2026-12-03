@@ -13,25 +13,36 @@ Software verification asks whether the implementation follows its specified beha
 
 The repository includes application code, a serialized model, training code, feature data, and evaluation figures. It does not include an automated regression test suite or execution logs establishing that the following request and boundary cases have been run. Table~\ref{tab:verification_cases} maps practical checks to the implementation evidence available in this repository. The entries describe inspection of code, not completed test executions.
 
-\begin{table}[htbp]
-\centering
-\caption{Verification Cases and Evidence Status}
-\label{tab:verification_cases}
+\begingroup
 \small
-\begin{tabularx}{\textwidth}{p{1.25cm} p{3.0cm} p{5.7cm} X}
+\setlength{\LTcapwidth}{\textwidth}
+\begin{longtable}{p{1.25cm} p{3.0cm} p{5.7cm} p{4.27cm}}
+\caption{Verification Cases and Evidence Status}
+\label{tab:verification_cases}\\
 \toprule
 \textbf{ID} & \textbf{Component} & \textbf{Check} & \textbf{Evidence status} \\
 \midrule
+ \endfirsthead
+\multicolumn{4}{l}{\small\itshape Table \thetable\ (continued)}\\
+\toprule
+\textbf{ID} & \textbf{Component} & \textbf{Check} & \textbf{Evidence status} \\
+\midrule
+\endhead
+\midrule
+\multicolumn{4}{r}{\small\itshape Continued on next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
 V-01 & Artifact startup & Load the model and verify that \code{/health} reports readiness. & Readiness logic is implemented; no run log supplied. \\
 V-02 & Image validation & Try unreadable, undersized, blank, and sparse-trace images. & Error branches are present in the digitizer; no test results supplied. \\
 V-03 & Image sampling rate & Check durations outside 5--3600 seconds and derived rates outside 50--2000 Hz. & Bounds are checked in \code{app.py}; no test results supplied. \\
 V-04 & Beat-count boundary & Compare 149 and 150 supplied peaks and inspect intervals removed by filtering. & The runtime checks peak count and the first interval filter but does not recheck after median-relative filtering; no test results supplied. \\
+\pagebreak
 V-05 & RR interval filtering & Check the strict 0.3--2.0 second limits and the median-relative rejection rule. & Rules are visible in source; no automated boundary tests supplied. \\
 V-06 & JSON schema & Test missing sampling rate, both or neither input arrays, malformed values, and valid peak data. & Request checks are present in \code{app.py}; no test results supplied. \\
 V-07 & End-to-end UI & Upload representative images and verify response rendering and diagnostic-plot display. & Application flow is implemented; no browser test report supplied. \\
-\bottomrule
-\end{tabularx}
-\end{table}
+\end{longtable}
+\endgroup
 
 An important boundary case is V-04. The runtime feature function requires 150 peaks and at least 149 intervals after the absolute interval-range filter. It does not recheck the count after median-relative rejection. Thus the feature calculations can proceed with fewer intervals than the initial gate suggests. This is a source-inspection finding and a testing concern; it is not evidence that a specific deployment request has failed.
 
