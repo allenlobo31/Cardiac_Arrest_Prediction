@@ -124,7 +124,7 @@ Record-level variation also cautions against reading each window as an independe
 
 Figure~\ref{fig:risk_time} plots average out-of-fold risk by time before VF onset for the RBF SVM, the comparison notebook's highest-AUROC model. Its dashed line is the SVM comparison threshold of 0.421, not the deployed Random Forest runtime threshold. Mean risk remains elevated across much of the plotted period and declines closer to onset in the final bins. The error bars are wide, so the curve does not establish a stable early-warning horizon or individual-level lead time. It is an exploratory summary of retrospective windows, not a result from the live image endpoint.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=0.92\textwidth]{../report/10_risk_vs_time_to_arrest.png}
 \caption{Average predicted risk against time before VF onset}
